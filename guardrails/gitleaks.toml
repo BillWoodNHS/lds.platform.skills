@@ -1,0 +1,36 @@
+# gitleaks configuration for LDS repos. Copy to the repo root as .gitleaks.toml.
+# Extends gitleaks' default rules (private keys, cloud and GitHub tokens, and so on).
+title = "LDS gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# A secret written straight into a dbt profile or similar YAML instead of
+# being read from the environment with {{ env_var('...') }}.
+[[rules]]
+id = "lds-hardcoded-db-secret"
+description = "Database password, passphrase or token written into a YAML file"
+regex = '''(?i)\b(password|passphrase|private_key_passphrase|token|secret)\s*:\s*['"]?([^\s'"#]{6,})'''
+secretGroup = 2
+path = '''(?i)\.ya?ml$'''
+keywords = ["password", "passphrase", "token", "secret"]
+
+  [[rules.allowlists]]
+  description = "Values read from the environment, or obvious placeholders"
+  regexes = ['''\{\{''', '''(?i)^(<redacted>|changeme|example|placeholder|tbc_[a-z0-9_]+|x{6,})$''']
+
+# gitleaks' generic-api-key rule fires on hashed surrogate keys in SQL (for
+# example `data_point_key,` followed by a hash literal, or an expected hash in
+# a test macro). Exempt SQL files and that select-list pattern from this one
+# rule; every specific rule (private keys, tokens, the rule above) still applies.
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "Hashed keys in SQL and dbt code"
+  paths = ['''(?i)\.sql$''']
+
+  [[rules.allowlists]]
+  description = "A key column followed by a literal in a select list"
+  regexTarget = "match"
+  regexes = ['''(?i)_key\s*,\s*\n''']

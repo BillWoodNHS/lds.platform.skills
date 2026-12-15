@@ -1,0 +1,7 @@
+# Add this to the repo's .pre-commit-config.yaml (under `repos:`), and copy
+# guardrails/gitleaks.toml to the repo root as .gitleaks.toml.
+# Blocks a commit that adds a secret. Run `pre-commit install` once per clone.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

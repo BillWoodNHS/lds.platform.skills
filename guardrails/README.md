@@ -1,17 +1,39 @@
 # Guardrails
 
-Hooks and settings that consuming repos commit, so the safe state does not depend on anyone remembering it. The settings template that wires these up, and `setup-lds-repo` that installs them, follow in later v0.1.0 tasks.
+Hooks, settings and secrets scanning that consuming repos commit, so the safe state does not depend on anyone remembering it. `setup-lds-repo` (a later v0.1.0 task) will install them; until then, follow [Install by hand](#install-by-hand).
 
-## Hooks
+## What is here
 
-| Hook | Blocks |
-| --- | --- |
-| [`hooks/dbt_guard.py`](hooks/dbt_guard.py) | dbt commands that would connect to anything but an allow-listed **local DuckDB** target (read from `profiles.yml`, so a Snowflake target called `dev` is still blocked); the Snowflake CLIs `snow` and `snowsql`; `python -c` that imports the Snowflake connector or Snowpark |
-| [`hooks/git_guard.py`](hooks/git_guard.py) | Force-push in any form, deleting remote branches, pushing to `main` or `master` (including a plain `git push` from them), `reset --hard`, `clean -f`, `branch -D`/`-M`, `checkout .`, `checkout -f` and `restore .` |
+| File | Goes in a consuming repo as | What it does |
+| --- | --- | --- |
+| [`settings.template.json`](settings.template.json) | `.claude/settings.json` (merged with any existing settings) | Deny rules, the two hooks, and the sandbox |
+| [`hooks/git_guard.py`](hooks/git_guard.py) | `.claude/hooks/git_guard.py` | Blocks force-push in any form, deleting remote branches, pushing to `main` or `master` (including a plain `git push` from them), `reset --hard`, `clean -f`, `branch -D`/`-M`, `checkout .`, `checkout -f` and `restore .` |
+| [`hooks/dbt_guard.py`](hooks/dbt_guard.py) | `.claude/hooks/dbt_guard.py` | Blocks dbt against anything but an allow-listed **local DuckDB** target (read from `profiles.yml`, so a Snowflake target called `dev` is still blocked), the Snowflake CLIs `snow` and `snowsql`, and `python -c` that imports the Snowflake connector or Snowpark |
+| [`hooks/shell_parse.py`](hooks/shell_parse.py) | `.claude/hooks/shell_parse.py` | Shared by both hooks: turns a command into the simple commands it would run (following `&&`, `bash -c`, `eval`, `$(...)` and backticks, and ignoring here-document bodies) |
+| [`gitleaks.toml`](gitleaks.toml) | `.gitleaks.toml` | gitleaks' default rules, plus passwords and passphrases written into YAML instead of `{{ env_var() }}`; hashed keys in SQL are not flagged |
+| [`pre-commit-gitleaks.yaml`](pre-commit-gitleaks.yaml) | an entry in `.pre-commit-config.yaml` | Blocks a commit that adds a secret |
+| [`workflows/secrets-scan.yml`](workflows/secrets-scan.yml) | `.github/workflows/secrets-scan.yml` | Scans each PR's commits in CI with a pinned, checksum-verified gitleaks; no third-party action or licence key |
 
-Both hooks share [`hooks/shell_parse.py`](hooks/shell_parse.py), which turns a Bash command into the simple commands it would run (following `&&`, `bash -c`, `eval`, `$(...)` and backticks, and ignoring here-document bodies). Copy it with them.
+## The layers
 
-Hooks are standard-library Python 3 (CI tests 3.12 and 3.13), so they run on Windows laptops and Linux CI alike. Each reads Claude Code's `PreToolUse` JSON on stdin and exits with code 2 and a reason to block. Its tests are in `tests/`, and CI runs them on Ubuntu and Windows.
+| Layer | Stops | Platforms |
+| --- | --- | --- |
+| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml` or `~/.ssh`, whatever the command looks like | macOS, Linux, WSL2. **Not native Windows** (see below) |
+| **Hooks** | The specific git and dbt commands above, with a clear reason | Everywhere, for the Bash and PowerShell tools |
+| **Deny rules** (`permissions.deny`) | Reading credential files with Claude's tools or simple shell reads such as `cat`; `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
+| **gitleaks** | Secrets in commits, at commit time and in CI | Everywhere |
+
+`failIfUnavailable: true` makes Claude Code refuse to start when the sandbox cannot run, instead of quietly running commands without it. `allowUnsandboxedCommands: false` stops an agent asking to run a command outside it.
+
+Hooks and deny rules stop an agent's **mistakes**; they read command text, so a script written to disk and then run can get past them. The sandbox is the layer that does not depend on reading the command. The hard boundary is still that agents never hold Snowflake credentials (PRD 5.2).
+
+## Windows
+
+Developers use Windows laptops, so three things matter:
+
+1. **The sandbox does not run on native Windows.** The Claude Code documentation lists macOS, Linux and WSL2. With this template, Claude Code started on native Windows **refuses to start** (`failIfUnavailable: true`). Run Claude Code inside WSL2, with `bubblewrap` and `socat` installed there (`sudo apt-get install bubblewrap socat`). Requiring WSL2 is the agreed default (PRD 5.5). It is reversible: setting `failIfUnavailable` to `false` would let native Windows run with only the hooks, deny rules and gitleaks.
+2. **Hooks need Git for Windows and Python 3.** Claude Code runs hook commands in Git Bash on Windows; each hook's command finds `python3`, `python` or `py`. If Python is missing, or a hook crashes, the command is **blocked**, not let through.
+3. **Both tools are hooked.** On Windows Claude Code can run commands with a PowerShell tool as well as Bash; the hooks and the `snowsql`, `gh` and `git push` deny rules cover both.
 
 ## dbt target allow-list
 
@@ -23,8 +45,22 @@ Hooks are standard-library Python 3 (CI tests 3.12 and 3.13), so they run on Win
 
 Without the file the allow-list is `["dev"]`. A target is allowed only if it is on the list **and** `profiles.yml` shows `type: duckdb`; the file cannot allow Snowflake. When the hook cannot tell which target or type a command would use (a Jinja default target, a YAML alias, no `profiles.yml`), it blocks and asks for an explicit `--target`.
 
-## What hooks are, and are not
+## Install by hand
 
-Hooks stop an agent's **mistakes**. They are not a security boundary against a determined adversary: a hook inspects the command text, and a sufficiently indirect command (a script file written and then run, for example) can get past it. The hard boundaries are elsewhere: branch protection on the server, credentials an agent never has, and the Claude Code sandbox. The PRD (section 5.2) sets out how those layers fit together.
+From the root of a consuming repo, with this repo checked out beside it as `../lds.platform.skills`:
 
-When a hook cannot tell whether a command is safe (it cannot parse it, or cannot tell which branch a plain `git push` would push), it blocks. That is the safe default.
+```bash
+mkdir -p .claude/hooks
+cp ../lds.platform.skills/guardrails/hooks/{git_guard,dbt_guard,shell_parse}.py .claude/hooks/
+cp ../lds.platform.skills/guardrails/gitleaks.toml .gitleaks.toml
+mkdir -p .github/workflows
+cp ../lds.platform.skills/guardrails/workflows/secrets-scan.yml .github/workflows/
+```
+
+Then merge `settings.template.json` into `.claude/settings.json` by hand, keeping any stricter local rule, add the entry from `pre-commit-gitleaks.yaml` to `.pre-commit-config.yaml`, and run `pre-commit install`. Add `.claude/lds-guardrails.json` if the repo's DuckDB target is not called `dev`.
+
+Also turn off dbt's anonymous usage statistics, which send data to an outside host by default: set `flags: send_anonymous_usage_stats: false` in `dbt_project.yml`.
+
+## Hook behaviour
+
+Each hook reads Claude Code's `PreToolUse` JSON on stdin and exits with code 2 and a reason to block. When it cannot tell whether a command is safe (it cannot parse it, or cannot tell which branch a plain `git push` would push), it blocks. Hooks are standard-library Python 3; CI tests them with Python 3.12 and 3.13 on Ubuntu and Windows.

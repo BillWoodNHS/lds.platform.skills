@@ -6,6 +6,8 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Added
 
+- Settings template (`guardrails/settings.template.json`): deny rules for credential files, Snowflake CLIs, merging or approving PRs and editing guardrail files; both hooks for the Bash and PowerShell tools, failing closed if Python is missing or a hook crashes; the sandbox on, failing closed, with Snowflake hosts and credential paths blocked.
+- Secrets scanning: `guardrails/gitleaks.toml` (gitleaks defaults plus secrets written into YAML), a pre-commit entry and a CI workflow with a pinned, checksum-verified gitleaks.
 - dbt and Snowflake guardrail hook (`guardrails/hooks/dbt_guard.py`): allows dbt only against allow-listed targets that `profiles.yml` shows are local DuckDB; blocks `snow`, `snowsql` and `python -c` imports of the Snowflake connector.
 - Roadmap after v0.1.0 (PRD section 10): v0.2.0 completes the workflow, v0.3.0 reviews the planning and knowledge skills, v0.4.0 researches data engineering skills.
 - Synthetic dbt fixture (`tests/fixtures/dbt_project/`) on local DuckDB: one seed, one model, an expected-output seed and a singular test. CI builds it and checks that a deliberately broken model fails.
@@ -19,6 +21,8 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Changed
 
+- Both hooks now also check commands run with Claude Code's PowerShell tool on Windows.
+- PRD 5.5: Claude Code runs in WSL2 on Windows laptops, so the sandbox is always on (reversible).
 - The git guardrail's command parsing moved to `guardrails/hooks/shell_parse.py`, shared by both hooks. No change in what it blocks.
 - `grill-me` and `grilling` moved from `.claude/skills/` into the `lds-core` plugin (`core/skills/`).
 - `grilling` description now says when not to use it.

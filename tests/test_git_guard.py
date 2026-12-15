@@ -203,6 +203,10 @@ class HookEndToEndTests(unittest.TestCase):
     def test_other_tools_are_ignored(self):
         self.assertEqual(self.run_hook("git push -f", tool_name="Edit").returncode, 0)
 
+    def test_powershell_tool_is_checked(self):
+        self.checkout("feature/x")
+        self.assertEqual(self.run_hook("git push --force", tool_name="PowerShell").returncode, 2)
+
     def test_bad_input_is_blocked(self):
         self.assertEqual(self.run_hook(None, raw="not json").returncode, 2)
 

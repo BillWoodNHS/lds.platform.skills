@@ -1,4 +1,4 @@
-"""Claude Code PreToolUse hook: keep agents away from Snowflake.
+"""Claude Code PreToolUse hook (Bash and PowerShell tools): keep agents away from Snowflake.
 
 Blocks, in any Bash command an agent runs:
   - dbt commands that would connect to a database, unless the target is on
@@ -222,7 +222,7 @@ def main() -> int:
     except ValueError:
         print("dbt_guard: could not read the hook input; blocking to be safe.", file=sys.stderr)
         return 2
-    if payload.get("tool_name", "Bash") != "Bash":
+    if payload.get("tool_name", "Bash") not in ("Bash", "PowerShell"):
         return 0
     command = (payload.get("tool_input") or {}).get("command") or ""
     cwd = payload.get("cwd") or os.getcwd()
