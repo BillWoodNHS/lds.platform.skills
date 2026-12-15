@@ -1,0 +1,4 @@
+# Pinned for the synthetic dbt fixture (local DuckDB only).
+dbt-core==1.12.8
+dbt-duckdb==1.12.0
+duckdb==2.0.1

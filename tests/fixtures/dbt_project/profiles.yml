@@ -1,0 +1,8 @@
+# Local DuckDB only. There is deliberately no Snowflake target here.
+lds_fixture:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('LDS_FIXTURE_DUCKDB_PATH', 'target/dev.duckdb') }}"
+      threads: 1
