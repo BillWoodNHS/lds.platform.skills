@@ -158,6 +158,7 @@ Folders appear only when the task that needs them lands.
 | Model layering names, masking and row-access conventions | When a shared pattern exists |
 | Optional patient-identifier scanning | After v0.1.0 |
 | `improve-codebase-architecture` | After v0.1.0 |
+| Require WSL2 for Claude Code on Windows laptops, or relax `sandbox.failIfUnavailable` for native Windows, where the sandbox does not run (see `guardrails/README.md`) | Before consuming repos adopt the guardrails |
 | `to-questionnaire` (turn a question into a form for someone else, for example IG) | Not scheduled; raise when needed |
 
 ## 10. Roadmap after v0.1.0

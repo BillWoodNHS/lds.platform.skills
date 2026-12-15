@@ -226,6 +226,9 @@ class FixtureAndHookTests(unittest.TestCase):
     def test_bad_input_is_blocked(self):
         self.assertEqual(self.run_hook(None, FIXTURE, raw="not json").returncode, 2)
 
+    def test_powershell_tool_is_checked(self):
+        self.assertEqual(self.run_hook("dbt build --profiles-dir . --target prod", FIXTURE, tool_name="PowerShell").returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,108 @@
+"""Tests for guardrails/settings.template.json. Run with: python -m unittest discover -s tests"""
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+TEMPLATE = REPO / "guardrails" / "settings.template.json"
+HOOKS = REPO / "guardrails" / "hooks"
+GIT_BASH = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+# On Windows, Claude Code runs hooks in Git Bash; `bash` on PATH may be WSL's instead.
+BASH = str(GIT_BASH) if sys.platform == "win32" and GIT_BASH.exists() else shutil.which("bash")
+
+
+def load():
+    return json.loads(TEMPLATE.read_text(encoding="utf-8"))
+
+
+class TemplateShapeTests(unittest.TestCase):
+    def test_hooks_cover_bash_and_powershell(self):
+        entries = load()["hooks"]["PreToolUse"]
+        self.assertEqual([e["matcher"] for e in entries], ["Bash|PowerShell"])
+        commands = [h["command"] for h in entries[0]["hooks"]]
+        for script in ("git_guard.py", "dbt_guard.py"):
+            self.assertTrue(any(f".claude/hooks/{script}" in c for c in commands), script)
+            self.assertTrue((HOOKS / script).exists(), script)
+        self.assertTrue((HOOKS / "shell_parse.py").exists())
+
+    def test_sandbox_is_on_and_fails_closed(self):
+        sandbox = load()["sandbox"]
+        self.assertIs(sandbox["enabled"], True)
+        self.assertIs(sandbox["failIfUnavailable"], True)
+        self.assertIs(sandbox["allowUnsandboxedCommands"], False)
+        self.assertIn("*.snowflakecomputing.com", sandbox["network"]["deniedDomains"])
+        self.assertIn("~/.snowflake", sandbox["filesystem"]["denyRead"])
+
+    def test_key_deny_rules(self):
+        deny = set(load()["permissions"]["deny"])
+        for rule in ("Read(~/.snowflake/**)", "Read(**/*.p8)", "Bash(snowsql *)", "PowerShell(snowsql *)",
+                     "Bash(gh pr merge *)", "Bash(gh api *merge*)", "Edit(.claude/**)"):
+            self.assertIn(rule, deny)
+
+    def test_no_write_path_rules(self):
+        # Claude Code does not enforce Write(...) path rules; Edit(...) covers writes.
+        self.assertFalse([r for r in load()["permissions"]["deny"] if r.startswith("Write(")])
+
+
+@unittest.skipUnless(BASH, "bash is not installed")
+class LauncherTests(unittest.TestCase):
+    """Run each hook's launcher command as Claude Code would: it must fail closed."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.project = Path(self._tmp.name)
+        (self.project / ".claude" / "hooks").mkdir(parents=True)
+        for script in ("git_guard.py", "dbt_guard.py", "shell_parse.py"):
+            shutil.copy(HOOKS / script, self.project / ".claude" / "hooks" / script)
+        self.commands = {h["command"].split(".claude/hooks/")[1].split('"')[0]: h["command"]
+                         for h in load()["hooks"]["PreToolUse"][0]["hooks"]}
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_launcher(self, script, command, path=None):
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.project)})
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.project)}
+        if path is not None:
+            env["PATH"] = path
+        return subprocess.run([BASH, "-c", self.commands[script]], input=payload, capture_output=True, text=True, env=env)
+
+    def test_safe_command_is_allowed(self):
+        self.assertEqual(self.run_launcher("git_guard.py", "git status").returncode, 0)
+        self.assertEqual(self.run_launcher("dbt_guard.py", "ls").returncode, 0)
+
+    def test_dangerous_command_is_blocked_with_hook_message(self):
+        result = self.run_launcher("git_guard.py", "git reset --hard")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Blocked by LDS git guardrail", result.stderr)
+        self.assertNotIn("blocking to be safe", result.stderr)
+
+    @unittest.skipIf(sys.platform == "win32", "PATH isolation is POSIX-only here")
+    def test_missing_python_blocks(self):
+        empty = self.project / "empty-bin"
+        empty.mkdir()
+        result = self.run_launcher("git_guard.py", "git status", path=str(empty))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Python 3 was not found", result.stderr)
+
+    @unittest.skipIf(sys.platform == "win32", "uses a POSIX shell script as a fake python")
+    def test_crashing_hook_blocks(self):
+        fake_bin = self.project / "fake-bin"
+        fake_bin.mkdir()
+        fake = fake_bin / "python3"
+        fake.write_text("#!/bin/sh\necho 'Traceback: boom' >&2\nexit 1\n", encoding="utf-8")
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        result = self.run_launcher("git_guard.py", "git status", path=f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("failed (exit 1); blocking to be safe", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

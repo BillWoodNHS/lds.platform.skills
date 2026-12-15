@@ -1,4 +1,4 @@
-"""Claude Code PreToolUse hook: block destructive git commands.
+"""Claude Code PreToolUse hook (Bash and PowerShell tools): block destructive git commands.
 
 Blocks, in any Bash command an agent runs:
   - force-pushing in any form (--force, -f, --force-with-lease, +refspec, --mirror)
@@ -182,7 +182,7 @@ def main() -> int:
     except ValueError:
         print("git_guard: could not read the hook input; blocking to be safe.", file=sys.stderr)
         return 2
-    if payload.get("tool_name", "Bash") != "Bash":
+    if payload.get("tool_name", "Bash") not in ("Bash", "PowerShell"):
         return 0
     command = (payload.get("tool_input") or {}).get("command") or ""
     cwd = payload.get("cwd")
