@@ -6,3 +6,5 @@ logs/
 *.duckdb
 .env
 .env.*
+.user.yml
+dbt_packages/
