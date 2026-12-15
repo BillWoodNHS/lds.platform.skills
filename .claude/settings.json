@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/*.p8)",
+      "Read(**/*.pem)",
+      "Read(~/.snowflake/**)",
+      "Read(~/.dbt/profiles.yml)",
+      "Read(~/.ssh/**)",
+      "Bash(snowsql *)",
+      "PowerShell(snowsql *)",
+      "Bash(snow *)",
+      "PowerShell(snow *)",
+      "Bash(dbt * --target prod*)",
+      "PowerShell(dbt * --target prod*)",
+      "Bash(dbt * --target uat*)",
+      "PowerShell(dbt * --target uat*)",
+      "Bash(dbt * --target pr*)",
+      "PowerShell(dbt * --target pr*)",
+      "Bash(dbt * -t prod*)",
+      "PowerShell(dbt * -t prod*)",
+      "Bash(dbt * -t uat*)",
+      "PowerShell(dbt * -t uat*)",
+      "Bash(dbt * -t pr*)",
+      "PowerShell(dbt * -t pr*)",
+      "Bash(gh pr merge *)",
+      "PowerShell(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "PowerShell(gh api *merge*)",
+      "Bash(gh pr review *--approve*)",
+      "PowerShell(gh pr review *--approve*)",
+      "Bash(git push --force*)",
+      "PowerShell(git push --force*)",
+      "Bash(git push * main*)",
+      "PowerShell(git push * main*)",
+      "Bash(git push * master*)",
+      "PowerShell(git push * master*)",
+      "Edit(.claude/**)",
+      "Edit(.gitleaks.toml)",
+      "Edit(.pre-commit-config.yaml)",
+      "Edit(.github/workflows/secrets-scan.yml)",
+      "Edit(.git/hooks/**)",
+      "Edit(.git/config)",
+      "Edit(guardrails/hooks/**)",
+      "Edit(guardrails/gitleaks.toml)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "py=$(command -v python3 || command -v python || command -v py) || { echo 'LDS guardrail: Python 3 was not found; blocking to be safe.' >&2; exit 2; }; \"$py\" \"$CLAUDE_PROJECT_DIR/guardrails/hooks/git_guard.py\"; rc=$?; [ \"$rc\" -eq 0 ] && exit 0; [ \"$rc\" -eq 2 ] || echo \"LDS guardrail: git_guard.py failed (exit $rc); blocking to be safe.\" >&2; exit 2"
+          },
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "py=$(command -v python3 || command -v python || command -v py) || { echo 'LDS guardrail: Python 3 was not found; blocking to be safe.' >&2; exit 2; }; \"$py\" \"$CLAUDE_PROJECT_DIR/guardrails/hooks/dbt_guard.py\"; rc=$?; [ \"$rc\" -eq 0 ] && exit 0; [ \"$rc\" -eq 2 ] || echo \"LDS guardrail: dbt_guard.py failed (exit $rc); blocking to be safe.\" >&2; exit 2"
+          }
+        ]
+      }
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": false,
+    "excludedCommands": [
+      "git commit *",
+      "git push *",
+      "git fetch *",
+      "git pull *",
+      "gh api *",
+      "gh pr create *",
+      "gh pr view *",
+      "gh pr list *",
+      "gh pr diff *",
+      "gh pr checks *",
+      "gh pr comment *",
+      "gh pr edit *",
+      "gh pr ready *",
+      "gh pr review *",
+      "gh issue create *",
+      "gh issue view *",
+      "gh issue list *",
+      "gh issue comment *",
+      "gh issue edit *",
+      "gh run view *",
+      "gh run list *"
+    ],
+    "network": {
+      "deniedDomains": [
+        "snowflakecomputing.com",
+        "*.snowflakecomputing.com",
+        "snowflake.com",
+        "*.snowflake.com"
+      ]
+    },
+    "filesystem": {
+      "denyRead": [
+        "~/.snowflake",
+        "~/.dbt/profiles.yml",
+        "~/.ssh"
+      ],
+      "denyWrite": [
+        "./.claude",
+        "./.git/hooks",
+        "./.git/config",
+        "./.gitleaks.toml",
+        "./.pre-commit-config.yaml",
+        "./.github/workflows/secrets-scan.yml",
+        "./guardrails/hooks",
+        "./guardrails/gitleaks.toml"
+      ]
+    }
+  }
+}

@@ -70,6 +70,7 @@ The shared rules in PRD 5.7, each with what enforces it (a hook, a CI check, or 
 
 `standards/variants/lds.core.engine.md`: only the deltas (generated files, `lds_engine.yml` TBC values, `environments/<env>.yml`, coverage floor, covering `lds.data-ingestion`); links to the base; no relaxed safety rule.
 **Test:** read alongside the engine's `CLAUDE.md`; no duplication or conflict.
+**Also:** a CI check that each variant links to the base and relaxes no safety rule (#41).
 
 ## 10. Templates
 

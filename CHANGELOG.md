@@ -6,6 +6,7 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Added
 
+- This repo now runs under its own guardrails: `.claude/settings.json` (from the template, with hooks run from `guardrails/hooks/`), `.gitleaks.toml` extending `guardrails/gitleaks.toml`, the gitleaks pre-commit entry and the secrets-scan workflow. This repo also protects `guardrails/hooks/` and `guardrails/gitleaks.toml`, from both Claude's Edit tool and shell writes, because its live hooks and gitleaks rules are there. `tests/test_dogfood.py` fails if these settings drift from the template plus those protections. It also runs the hook commands in this repo's own settings and checks that they block a push to `main` and a dbt run against `prod`.
 - Settings template (`guardrails/settings.template.json`): deny rules for credential files, Snowflake CLIs, merging or approving PRs and editing guardrail files; both hooks for the Bash and PowerShell tools, failing closed if Python is missing or a hook crashes; the sandbox on, failing closed, with Snowflake hosts and credential paths blocked.
 - Secrets scanning: `guardrails/gitleaks.toml` (gitleaks defaults plus secrets written into YAML), a pre-commit entry and a CI workflow with a pinned, checksum-verified gitleaks.
 - dbt and Snowflake guardrail hook (`guardrails/hooks/dbt_guard.py`): allows dbt only against allow-listed targets that `profiles.yml` shows are local DuckDB; blocks `snow`, `snowsql` and `python -c` imports of the Snowflake connector.
@@ -21,6 +22,8 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Changed
 
+- Settings template: `git commit`, `git push`, `git fetch`, `git pull`, `gh api` and a named list of `gh pr` and `gh issue` subcommands now run outside the sandbox, because they need the developer's signing key and GitHub login. Never the whole of `gh`, which can run any program through `gh alias` and `gh extension`. Sandboxed commands may no longer write to `.claude/`, `.git/hooks`, `.git/config` or the gitleaks files.
+- Git guardrail hook: now also checks the commands that run outside the sandbox. It blocks git options that run a local program (`--upload-pack`, `--receive-pack`, `--exec`, remote helpers, `--recurse-submodules`), and git and gh reading files from outside the project. On the gh side it blocks merging and approving PRs however they are spelt, `gh alias`, `gh extension`, `gh auth` other than `status`, and `gh api` calls other than reads and a short list of PR and issue writes.
 - Both hooks now also check commands run with Claude Code's PowerShell tool on Windows.
 - PRD 5.5: Claude Code runs in WSL2 on Windows laptops, so the sandbox is always on (reversible).
 - The git guardrail's command parsing moved to `guardrails/hooks/shell_parse.py`, shared by both hooks. No change in what it blocks.
