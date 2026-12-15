@@ -22,4 +22,19 @@ Files copied: `SKILL.md`, `agents/openai.yaml`.
 
 Changes: none to the upstream files. We added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
 
-Known dependency: upstream `grill-me` is a thin wrapper. Its `SKILL.md` only says `Call the Skill tool with "grilling"`, and the interview procedure lives in the separate upstream skill `skills/productivity/grilling/`. That skill has **not** been installed, so `grill-me` will not work alone until `grilling` is adopted or `grill-me` is rewritten to hold the procedure itself.
+Dependency: upstream `grill-me` is a thin wrapper. Its `SKILL.md` only says `Call the Skill tool with "grilling"`, so it needs the `grilling` skill below.
+
+### grilling
+
+| Field | Value |
+| --- | --- |
+| Upstream path | `skills/productivity/grilling/` |
+| Copied from commit | `4cf254eb8ad1036500595515332f8b3030c25cce` (upstream `main` HEAD, 2026-12-15) |
+| Last upstream change to this path | `1fffdf0c54d934d4cde43044cdf7477ec5284dfd` (2026-12-09) |
+| Copied on | 2026-12-15 |
+| Local path | `.claude/skills/grilling/` |
+| Status | Adopted verbatim |
+
+Files copied: `SKILL.md`, `agents/openai.yaml`.
+
+Changes: none to the upstream files. We added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
