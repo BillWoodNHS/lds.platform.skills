@@ -6,6 +6,7 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Added
 
+- dbt and Snowflake guardrail hook (`guardrails/hooks/dbt_guard.py`): allows dbt only against allow-listed targets that `profiles.yml` shows are local DuckDB; blocks `snow`, `snowsql` and `python -c` imports of the Snowflake connector.
 - Synthetic dbt fixture (`tests/fixtures/dbt_project/`) on local DuckDB: one seed, one model, an expected-output seed and a singular test. CI builds it and checks that a deliberately broken model fails.
 - Git guardrail hook (`guardrails/hooks/git_guard.py`), adapted from `mattpocock/skills`: blocks force-push, deleting remote branches, pushing to `main` or `master`, `reset --hard`, `clean -f`, `branch -D`, `checkout .` and `restore .`; allows feature-branch pushes. Tested on Ubuntu and Windows in CI.
 - README, CONTRIBUTING (PR rules, versioning, adding a skill or a team plugin) and `CODEOWNERS.example` for the move to the organisation.
@@ -17,5 +18,6 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Changed
 
+- The git guardrail's command parsing moved to `guardrails/hooks/shell_parse.py`, shared by both hooks. No change in what it blocks.
 - `grill-me` and `grilling` moved from `.claude/skills/` into the `lds-core` plugin (`core/skills/`).
 - `grilling` description now says when not to use it.

@@ -91,7 +91,7 @@ GitHub issues only; dependencies written in the issue body; each ticket names it
 
 ## 14. `setup-lds-repo` skill
 
-Merges the settings template into a repo's existing settings (reports differences, never removes a stricter rule), installs hooks and the gitleaks pre-commit config, adds the `AGENTS.md` snippet and variant link, writes the dbt target allow-list, creates the `ai-assisted` label.
+Merges the settings template into a repo's existing settings (reports differences, never removes a stricter rule), installs hooks and the gitleaks pre-commit config, adds the `AGENTS.md` snippet and variant link, writes the dbt target allow-list (proposing every target its `profiles.yml` files show as DuckDB: `lds.reference`'s integration tests, for example, use a DuckDB target called `ci`), creates the `ai-assisted` label.
 **Test:** run against a copy of the fixture project, and against a scratch copy of `lds.datapoints`'s settings to prove the merge keeps its stricter rules. No consuming repo is changed.
 
 ## 15. Install docs and release
