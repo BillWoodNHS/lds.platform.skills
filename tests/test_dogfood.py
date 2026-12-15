@@ -1,10 +1,17 @@
 """This repo runs under the guardrails it ships. These tests stop the two drifting apart."""
 
 import json
+import os
+import shutil
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+GIT_BASH = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+# On Windows, Claude Code runs hooks in Git Bash; `bash` on PATH may be WSL's instead.
+BASH = str(GIT_BASH) if sys.platform == "win32" and GIT_BASH.exists() else shutil.which("bash")
 
 
 def read(rel):
@@ -30,6 +37,35 @@ class DogfoodTests(unittest.TestCase):
 
     def test_gitleaks_config_extends_shipped_rules(self):
         self.assertIn('path = "guardrails/gitleaks.toml"', read(".gitleaks.toml"))
+
+
+@unittest.skipUnless(BASH, "bash is not installed")
+class OwnSettingsRunHooksTests(unittest.TestCase):
+    """Run the hook commands in this repo's own .claude/settings.json, as Claude Code would here."""
+
+    def setUp(self):
+        hooks = json.loads(read(".claude/settings.json"))["hooks"]["PreToolUse"][0]["hooks"]
+        self.commands = [h["command"] for h in hooks]
+
+    def run_hooks(self, command):
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(REPO)})
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(REPO)}
+        return [subprocess.run([BASH, "-c", c], input=payload, capture_output=True, text=True, env=env)
+                for c in self.commands]
+
+    def test_safe_command_passes_every_hook(self):
+        for result in self.run_hooks("git status"):
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_dangerous_commands_are_blocked_by_the_hooks(self):
+        for command, message in (("git push origin main", "Blocked by LDS git guardrail"),
+                                 ("dbt run --target prod", "Blocked by LDS dbt guardrail")):
+            results = self.run_hooks(command)
+            blocked = [r for r in results if r.returncode == 2]
+            self.assertTrue(blocked, command)
+            for r in blocked:
+                self.assertIn(message, r.stderr)
+                self.assertNotIn("blocking to be safe", r.stderr)
 
 
 if __name__ == "__main__":
