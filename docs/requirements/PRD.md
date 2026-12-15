@@ -64,7 +64,7 @@ Decisions:
 - dbt-target hook and Snowflake CLI deny rules (5.2).
 - Sandbox settings and credential-file deny rules (5.2).
 - Secrets scanning with gitleaks, as a pre-commit hook and in CI.
-- GitHub branch protection on `main` (set by a repo admin; not automatable from here).
+- GitHub branch protection on `main` (set by a repo admin; not automatable from here). Consuming repos in the organisation have it; this repo gets it when it moves to the organisation, because branch protection is not available on its current personal plan.
 - Optional, later: scanning for patient identifiers such as NHS numbers.
 
 The settings template starts from `lds.datapoints/.claude/settings.json`, generalised and tightened. `setup-lds-repo` **merges** it into existing settings, reports the differences, and never removes a stricter local rule.
@@ -151,7 +151,7 @@ Folders appear only when the task that needs them lands.
 | --- | --- |
 | A better issue-management process than plain GitHub issues | After v0.1.0 |
 | How to measure benefit (time to merge, review rounds, follow-up fixes) using the `ai-assisted` label | After v0.1.0 |
-| `CODEOWNERS` and required reviewers | When the repo moves to the organisation |
+| `CODEOWNERS`, required reviewers and branch protection on this repo's `main` (not available on the current personal plan) | When the repo moves to the organisation |
 | Agent access to Snowflake under the conditions in 5.2 | When a reference-only database and agent user exist |
 | Removing production credentials from developer laptops | Outside this repo; owner to raise |
 | `lds.datapoints` and `lds.reference` variants | v0.2.0 |

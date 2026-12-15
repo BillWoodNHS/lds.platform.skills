@@ -20,6 +20,8 @@ Small, independently reviewable tasks, ordered by dependency. Each is one PR on 
 | 14 | `setup-lds-repo` skill | 6, 9, 10 |
 | 15 | Install docs and v0.1.0 release | all |
 
+After v0.1.0, when the repo moves to the organisation: turn on `CODEOWNERS` (from `CODEOWNERS.example`) and branch protection on `main`.
+
 Tasks 3, 4, 8, 11 and 12 can proceed in parallel once task 2 has merged.
 
 ## 1. Requirements (this PR)
@@ -94,5 +96,5 @@ Merges the settings template into a repo's existing settings (reports difference
 
 ## 15. Install docs and release
 
-README install section (adding the marketplace, pinning a tag, running `setup-lds-repo`), release notes, CHANGELOG `0.1.0`, tag `v0.1.0`.
+README install section (adding the marketplace, pinning a tag, running `setup-lds-repo`), release notes, CHANGELOG `0.1.0`, tag `v0.1.0`, and a migration checklist for the move to the organisation (`CODEOWNERS`, branch protection on `main`).
 **Test:** follow the README from scratch in a clean scratch repo.
