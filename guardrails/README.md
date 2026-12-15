@@ -27,6 +27,12 @@ Hooks, settings and secrets scanning that consuming repos commit, so the safe st
 
 Hooks and deny rules stop an agent's **mistakes**; they read command text, so a script written to disk and then run can get past them. The sandbox is the layer that does not depend on reading the command. The hard boundary is still that agents never hold Snowflake credentials (PRD 5.2).
 
+## Commands that run outside the sandbox
+
+`git commit`, `git push`, `git fetch`, `git pull` and `gh` run outside the sandbox (`excludedCommands`), because they need the developer's commit-signing key and GitHub login, which the sandbox hides. They are still checked: the git hook and the deny rules see them first, so force-pushing, pushing to `main` or `master`, `gh pr merge`, `gh api *merge*` and approving PRs stay blocked. Everything else, dbt included, stays sandboxed.
+
+Agents must run git and gh as plain commands from the repo root. A `cd … &&` prefix, `git -C` or an environment-variable prefix stops the command matching, so it stays in the sandbox, where it fails.
+
 ## Windows
 
 Developers use Windows laptops, so three things matter:

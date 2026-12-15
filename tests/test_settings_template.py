@@ -40,6 +40,13 @@ class TemplateShapeTests(unittest.TestCase):
         self.assertIn("*.snowflakecomputing.com", sandbox["network"]["deniedDomains"])
         self.assertIn("~/.snowflake", sandbox["filesystem"]["denyRead"])
 
+    def test_only_git_and_gh_leave_the_sandbox(self):
+        # They need the developer's signing key and GitHub login; the hooks and deny rules still check them.
+        sandbox = load()["sandbox"]
+        self.assertEqual(sandbox["excludedCommands"],
+                         ["git commit *", "git push *", "git fetch *", "git pull *", "gh *"])
+        self.assertIs(sandbox["allowUnsandboxedCommands"], False)
+
     def test_key_deny_rules(self):
         deny = set(load()["permissions"]["deny"])
         for rule in ("Read(~/.snowflake/**)", "Read(**/*.p8)", "Bash(snowsql *)", "PowerShell(snowsql *)",

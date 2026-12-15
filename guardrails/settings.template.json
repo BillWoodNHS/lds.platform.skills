@@ -67,6 +67,7 @@
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
     "autoAllowBashIfSandboxed": false,
+    "excludedCommands": ["git commit *", "git push *", "git fetch *", "git pull *", "gh *"],
     "network": {
       "deniedDomains": [
         "snowflakecomputing.com",

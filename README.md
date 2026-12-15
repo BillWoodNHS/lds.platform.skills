@@ -35,6 +35,10 @@ Full instructions, including the safety settings every consuming repo needs, com
 
 Skills do not make a repo safe on their own. Do not rely on this pre-release for that.
 
+## Working on this repo
+
+This repo runs under the guardrails it ships (`.claude/settings.json`), so Claude Code sessions here have the sandbox on and the git and dbt hooks active. On Windows, run Claude Code in WSL2 (see [guardrails/README.md](guardrails/README.md#windows)). Run `pre-commit install` once per clone for the secrets scan.
+
 ## Contribute
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Every skill copied or adapted from elsewhere is listed in [SOURCES.md](SOURCES.md) with its licence. Changes are in [CHANGELOG.md](CHANGELOG.md).
