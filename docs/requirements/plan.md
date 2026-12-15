@@ -20,6 +20,8 @@ Small, independently reviewable tasks, ordered by dependency. Each is one PR on 
 | 14 | `setup-lds-repo` skill | 6, 9, 10 |
 | 15 | Install docs and v0.1.0 release | all |
 
+Later stages (v0.2.0 to v0.4.0) are in [the PRD, section 10](PRD.md#10-roadmap-after-v010), each with its own issues.
+
 After v0.1.0, when the repo moves to the organisation: turn on `CODEOWNERS` (from `CODEOWNERS.example`) and branch protection on `main`.
 
 Tasks 3, 4, 8, 11 and 12 can proceed in parallel once task 2 has merged.
