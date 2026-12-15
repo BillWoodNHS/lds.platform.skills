@@ -85,7 +85,7 @@ Agents test only on **local DuckDB with synthetic data**, as every LDS repo alre
 
 ### 5.7 Standards
 
-- `standards/dbt.md` holds the rules the LDS repos already share: failing test first with a worked synthetic example and expected output; never invent values (placeholders and `docs/open-questions.md`); synthetic data only; contracts are law; yes/no columns named `is_`/`has_`; CHANGELOG entry and semver on every PR; sqlfluff runs (each repo keeps its own dialect and rules); never hand-edit generated files; dbt's anonymous usage statistics turned off (`send_anonymous_usage_stats: false`).
+- `standards/dbt.md` holds the rules the LDS repos already share: failing test first with a worked synthetic example and expected output; never invent values (placeholders and `docs/open-questions.md`); synthetic data only; contracts are law; yes/no columns named `is_`/`has_`; CHANGELOG entry on every PR and semver releases (every consuming repo keeps a CHANGELOG; pre-1.0 until its first tag); sqlfluff runs where configured (each repo keeps its own dialect and rules; not required where a repo has not adopted it); never hand-edit generated files; dbt's anonymous usage statistics turned off (`send_anonymous_usage_stats: false`).
 - **Variants extend, never relax.** A variant is short, lists only what differs for that repo, links to the shared file, and cannot weaken a safety rule. Detail that belongs to one repo stays in that repo's own `AGENTS.md` or `CLAUDE.md`.
 - v0.1.0 ships the `lds.core.engine` variant (it also covers `lds.data-ingestion`).
 

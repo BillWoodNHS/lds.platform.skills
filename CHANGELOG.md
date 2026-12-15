@@ -24,6 +24,7 @@ All notable changes to this repository are recorded here. The format follows [Ke
 ### Changed
 
 - PRD 5.7: dbt's anonymous usage statistics turned off is now one of the shared standards.
+- PRD 5.7 and `standards/dbt.md`: sqlfluff runs where a repo configures it, and is not required where a repo has not adopted it. Every consuming repo keeps a CHANGELOG with an `[Unreleased]` entry on every PR and releases with semver tags, pre-1.0 until its first; review enforces both in consuming repos until they have CI for them (#43).
 - Settings template: `git commit`, `git push`, `git fetch`, `git pull`, `gh api` and a named list of `gh pr` and `gh issue` subcommands now run outside the sandbox, because they need the developer's signing key and GitHub login. Never the whole of `gh`, which can run any program through `gh alias` and `gh extension`. Sandboxed commands may no longer write to `.claude/`, `.git/hooks`, `.git/config` or the gitleaks files.
 - Git guardrail hook: now also checks the commands that run outside the sandbox. It blocks git options that run a local program (`--upload-pack`, `--receive-pack`, `--exec`, remote helpers, `--recurse-submodules`), and git and gh reading files from outside the project. On the gh side it blocks merging and approving PRs however they are spelt, `gh alias`, `gh extension`, `gh auth` other than `status`, and `gh api` calls other than reads and a short list of PR and issue writes.
 - Both hooks now also check commands run with Claude Code's PowerShell tool on Windows.

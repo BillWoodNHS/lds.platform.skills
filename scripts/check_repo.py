@@ -28,8 +28,8 @@ PRD_RULES = {
     "synthetic-data": "synthetic data only",
     "contracts": "contracts are law",
     "yes-no-names": "yes/no columns named is_/has_",
-    "changelog-semver": "CHANGELOG entry and semver on every PR",
-    "sqlfluff": "sqlfluff runs",
+    "changelog-semver": "CHANGELOG entry on every PR and semver releases",
+    "sqlfluff": "sqlfluff runs where configured",
     "generated-files": "never hand-edit generated files",
     "no-usage-stats": "dbt anonymous usage statistics off",
 }

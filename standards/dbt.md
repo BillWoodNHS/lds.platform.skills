@@ -4,6 +4,8 @@ The rules that LDS dbt repos share, for people and agents alike. Each rule says 
 
 Variants for a single repo may add to these rules, never relax them.
 
+Many rules are enforced only by **review** in consuming repos, because those repos do not yet run CI for them. That is accepted for v0.1.0; [issue #43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43) tracks adding the CI. Where a rule names a CI job, it is a job in this repository or a workflow template that consuming repos copy.
+
 CI checks that every rule from [PRD 5.7](../docs/requirements/PRD.md#57-standards) is here and that every enforcer named exists (`scripts/check_repo.py`). The format is in [CONTRIBUTING.md](../CONTRIBUTING.md#changing-the-dbt-standards).
 
 ## Rules
@@ -54,18 +56,18 @@ Name every boolean column as a yes/no question: `is_deleted`, `has_quality_flags
 **Enforced by:** review
 **Sources:** lds.core.engine, lds.reference, lds.datapoints
 
-### changelog-semver: A CHANGELOG entry and semver on every PR
+### changelog-semver: A CHANGELOG entry on every PR, and semver releases
 
-Every pull request adds an entry under `Unreleased` in `CHANGELOG.md`. Releases follow semantic versioning: major for a change consumers must act on, minor for new behaviour, patch for fixes.
+Every consuming repo keeps a `CHANGELOG.md` in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, and every pull request adds an entry under `[Unreleased]`. Releases are semver git tags (`vX.Y.Z`): major for a change consumers must act on, minor for new behaviour, patch for fixes. A repo that has never released is pre-1.0 (`0.y.z`) until its first tag. A repo without a CHANGELOG (lds.data-ingestion, for example) gets one from `setup-lds-repo` when it adopts these skills.
 
 **Enforced by:** CI `.github/workflows/checks.yml` job `changelog`; review
 **Sources:** lds.core.engine, lds.transform.conformed, lds.datapoints, lds.reference
 
-The CI job enforces the entry in this repo; consuming repos use their own check where they have one (`make scope` in lds.datapoints). Review covers the version.
+The CI job enforces the entry in this repo only. In consuming repos the enforcer is review until they have CI for it ([#43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43)); lds.datapoints already checks with `make scope`. Review covers the version in every repo.
 
-### sqlfluff: sqlfluff runs
+### sqlfluff: sqlfluff runs where configured
 
-Lint SQL with sqlfluff before committing and in CI. Each repo keeps its own dialect and rules in its `.sqlfluff`.
+A repo that configures sqlfluff (a `.sqlfluff` file, or sqlfluff in its pre-commit or CI) lints SQL with it before committing and in CI, with its own dialect and rules. A repo that has not adopted sqlfluff does not have to. Only lds.datapoints uses it today.
 
 **Enforced by:** review
 **Sources:** lds.datapoints
