@@ -63,7 +63,7 @@ Every consuming repo keeps a `CHANGELOG.md` in the [Keep a Changelog](https://ke
 **Enforced by:** CI `.github/workflows/checks.yml` job `changelog`; review
 **Sources:** lds.core.engine, lds.transform.conformed, lds.datapoints, lds.reference
 
-The CI job enforces the entry in this repo only. In consuming repos the enforcer is review until they have CI for it ([#43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43)); lds.datapoints already checks with `make scope`. Review covers the version in every repo.
+The CI job enforces this in this repo only, and only checks that a PR changes `CHANGELOG.md`; review checks that the entry is under `[Unreleased]`. In consuming repos the enforcer is review until they have CI for it ([#43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43)); lds.datapoints already checks with `make scope`. Review covers the version in every repo.
 
 ### sqlfluff: sqlfluff runs where configured
 
