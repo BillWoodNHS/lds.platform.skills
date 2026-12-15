@@ -31,7 +31,7 @@ Hooks and deny rules stop an agent's **mistakes**; they read command text, so a 
 
 Developers use Windows laptops, so three things matter:
 
-1. **The sandbox does not run on native Windows.** The Claude Code documentation lists macOS, Linux and WSL2. With this template, Claude Code started on native Windows **refuses to start** (`failIfUnavailable: true`). Run Claude Code inside WSL2, with `bubblewrap` and `socat` installed there (`sudo apt-get install bubblewrap socat`). Whether to require WSL2, or to relax this for native Windows, is an open decision (PRD section 9).
+1. **The sandbox does not run on native Windows.** The Claude Code documentation lists macOS, Linux and WSL2. With this template, Claude Code started on native Windows **refuses to start** (`failIfUnavailable: true`). Run Claude Code inside WSL2, with `bubblewrap` and `socat` installed there (`sudo apt-get install bubblewrap socat`). Requiring WSL2 is the agreed default (PRD 5.5). It is reversible: setting `failIfUnavailable` to `false` would let native Windows run with only the hooks, deny rules and gitleaks.
 2. **Hooks need Git for Windows and Python 3.** Claude Code runs hook commands in Git Bash on Windows; each hook's command finds `python3`, `python` or `py`. If Python is missing, or a hook crashes, the command is **blocked**, not let through.
 3. **Both tools are hooked.** On Windows Claude Code can run commands with a PowerShell tool as well as Bash; the hooks and the `snowsql`, `gh` and `git push` deny rules cover both.
 

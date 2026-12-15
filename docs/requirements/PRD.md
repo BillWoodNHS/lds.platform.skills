@@ -77,6 +77,8 @@ Rewritten (upstream's substring match blocks all pushes and is easy to get round
 
 Developers use Windows laptops; CI uses Ubuntu by preference, with some Windows. Hooks are **standard-library Python 3**, invoked in a way that works on Windows without a `python3` command. This repo's CI runs on Ubuntu, with a Windows job for the hook tests.
 
+**Claude Code runs in WSL2 on Windows laptops** (decided 2026-12-15). The sandbox does not run on native Windows, and the laptops are where production credentials sit, so the settings template keeps `sandbox.failIfUnavailable: true`: Claude Code refuses to start where the sandbox cannot run. This is reversible: relaxing it is a one-line change to the template, released as a new version, which consuming repos take when they update their pinned tag.
+
 ### 5.6 Testing approach for dbt
 
 Agents test only on **local DuckDB with synthetic data**, as every LDS repo already does: a synthetic seed, an expected-output seed, then a singular test or a dbt unit test that fails first. Snowflake builds happen only in CI under a dedicated PR role. This repo carries a minimal synthetic dbt fixture (one source, one model, one test) for testing the hooks and the dbt-tdd skill.
@@ -158,7 +160,6 @@ Folders appear only when the task that needs them lands.
 | Model layering names, masking and row-access conventions | When a shared pattern exists |
 | Optional patient-identifier scanning | After v0.1.0 |
 | `improve-codebase-architecture` | After v0.1.0 |
-| Require WSL2 for Claude Code on Windows laptops, or relax `sandbox.failIfUnavailable` for native Windows, where the sandbox does not run (see `guardrails/README.md`) | Before consuming repos adopt the guardrails |
 | `to-questionnaire` (turn a question into a form for someone else, for example IG) | Not scheduled; raise when needed |
 
 ## 10. Roadmap after v0.1.0

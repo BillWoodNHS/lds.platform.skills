@@ -22,6 +22,7 @@ All notable changes to this repository are recorded here. The format follows [Ke
 ### Changed
 
 - Both hooks now also check commands run with Claude Code's PowerShell tool on Windows.
+- PRD 5.5: Claude Code runs in WSL2 on Windows laptops, so the sandbox is always on (reversible).
 - The git guardrail's command parsing moved to `guardrails/hooks/shell_parse.py`, shared by both hooks. No change in what it blocks.
 - `grill-me` and `grilling` moved from `.claude/skills/` into the `lds-core` plugin (`core/skills/`).
 - `grilling` description now says when not to use it.
