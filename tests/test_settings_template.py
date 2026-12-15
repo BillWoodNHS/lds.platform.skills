@@ -40,12 +40,31 @@ class TemplateShapeTests(unittest.TestCase):
         self.assertIn("*.snowflakecomputing.com", sandbox["network"]["deniedDomains"])
         self.assertIn("~/.snowflake", sandbox["filesystem"]["denyRead"])
 
-    def test_only_git_and_gh_leave_the_sandbox(self):
-        # They need the developer's signing key and GitHub login; the hooks and deny rules still check them.
+    def test_only_named_git_and_gh_commands_leave_the_sandbox(self):
+        # They need the developer's signing key and GitHub login; git_guard.py still checks them.
         sandbox = load()["sandbox"]
-        self.assertEqual(sandbox["excludedCommands"],
-                         ["git commit *", "git push *", "git fetch *", "git pull *", "gh *"])
+        self.assertEqual(sandbox["excludedCommands"], [
+            "git commit *", "git push *", "git fetch *", "git pull *",
+            "gh api *",
+            "gh pr create *", "gh pr view *", "gh pr list *", "gh pr diff *", "gh pr checks *",
+            "gh pr comment *", "gh pr edit *", "gh pr ready *", "gh pr review *",
+            "gh issue create *", "gh issue view *", "gh issue list *", "gh issue comment *", "gh issue edit *",
+            "gh run view *", "gh run list *",
+        ])
         self.assertIs(sandbox["allowUnsandboxedCommands"], False)
+        # Never the whole of gh, nor the parts of it that run other programs.
+        for pattern in sandbox["excludedCommands"]:
+            self.assertNotIn(pattern.split(" *")[0], {"gh", "gh alias", "gh extension", "gh auth", "gh pr merge"})
+
+    def test_sandboxed_commands_cannot_change_guardrail_or_git_config(self):
+        # Excluded git commands run .git/hooks and read .git/config outside the sandbox.
+        self.assertEqual(load()["sandbox"]["filesystem"]["denyWrite"], [
+            "./.claude", "./.git/hooks", "./.git/config", "./.gitleaks.toml",
+            "./.pre-commit-config.yaml", "./.github/workflows/secrets-scan.yml",
+        ])
+        deny = set(load()["permissions"]["deny"])
+        self.assertIn("Edit(.git/hooks/**)", deny)
+        self.assertIn("Edit(.git/config)", deny)
 
     def test_key_deny_rules(self):
         deny = set(load()["permissions"]["deny"])

@@ -18,12 +18,30 @@ def read(rel):
     return (REPO / rel).read_text(encoding="utf-8")
 
 
+# Here the hooks and gitleaks rules live in guardrails/, so this repo also protects them there.
+EXTRA_DENY = ["Edit(guardrails/hooks/**)", "Edit(guardrails/gitleaks.toml)"]
+EXTRA_DENY_WRITE = ["./guardrails/hooks", "./guardrails/gitleaks.toml"]
+
+
+def expected_settings():
+    """The template, with hooks run from guardrails/hooks/ and this repo's extra protections."""
+    settings = json.loads(read("guardrails/settings.template.json").replace(
+        "$CLAUDE_PROJECT_DIR/.claude/hooks/", "$CLAUDE_PROJECT_DIR/guardrails/hooks/"))
+    settings["permissions"]["deny"] += EXTRA_DENY
+    settings["sandbox"]["filesystem"]["denyWrite"] += EXTRA_DENY_WRITE
+    return settings
+
+
 class DogfoodTests(unittest.TestCase):
     def test_settings_match_template(self):
-        # Identical except that hooks run from guardrails/hooks/ here, not copies in .claude/hooks/.
-        template = read("guardrails/settings.template.json").replace(
-            "$CLAUDE_PROJECT_DIR/.claude/hooks/", "$CLAUDE_PROJECT_DIR/guardrails/hooks/")
-        self.assertEqual(json.loads(read(".claude/settings.json")), json.loads(template))
+        self.assertEqual(json.loads(read(".claude/settings.json")), expected_settings())
+
+    def test_this_repos_hooks_and_gitleaks_rules_are_protected(self):
+        settings = json.loads(read(".claude/settings.json"))
+        for rule in EXTRA_DENY:
+            self.assertIn(rule, settings["permissions"]["deny"])
+        for path in EXTRA_DENY_WRITE:
+            self.assertIn(path, settings["sandbox"]["filesystem"]["denyWrite"])
 
     def test_secrets_scan_workflow_matches_template(self):
         self.assertEqual(read(".github/workflows/secrets-scan.yml"), read("guardrails/workflows/secrets-scan.yml"))

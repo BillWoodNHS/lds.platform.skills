@@ -18,8 +18,8 @@ Hooks, settings and secrets scanning that consuming repos commit, so the safe st
 
 | Layer | Stops | Platforms |
 | --- | --- | --- |
-| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml` or `~/.ssh`, whatever the command looks like | macOS, Linux, WSL2. **Not native Windows** (see below) |
-| **Hooks** | The specific git and dbt commands above, with a clear reason | Everywhere, for the Bash and PowerShell tools |
+| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml` or `~/.ssh`, whatever the command looks like; shell writes to `.claude/`, `.git/hooks`, `.git/config` and the gitleaks files | macOS, Linux, WSL2. **Not native Windows** (see below) |
+| **Hooks** | The specific git, gh and dbt commands above, with a clear reason | Everywhere, for the Bash and PowerShell tools |
 | **Deny rules** (`permissions.deny`) | Reading credential files with Claude's tools or simple shell reads such as `cat`; `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
 | **gitleaks** | Secrets in commits, at commit time and in CI | Everywhere |
 
@@ -29,9 +29,24 @@ Hooks and deny rules stop an agent's **mistakes**; they read command text, so a 
 
 ## Commands that run outside the sandbox
 
-`git commit`, `git push`, `git fetch`, `git pull` and `gh` run outside the sandbox (`excludedCommands`), because they need the developer's commit-signing key and GitHub login, which the sandbox hides. They are still checked: the git hook and the deny rules see them first, so force-pushing, pushing to `main` or `master`, `gh pr merge`, `gh api *merge*` and approving PRs stay blocked. Everything else, dbt included, stays sandboxed.
+A few commands run outside the sandbox (`excludedCommands`), because they need the developer's commit-signing key and GitHub login, which the sandbox hides:
 
-Agents must run git and gh as plain commands from the repo root. A `cd … &&` prefix, `git -C` or an environment-variable prefix stops the command matching, so it stays in the sandbox, where it fails.
+- `git commit`, `git push`, `git fetch` and `git pull`;
+- `gh api`, and the `gh pr` and `gh issue` subcommands that create, view, list, comment on, edit or review (the exact list is in the template). Never the whole of `gh`: `gh alias` and `gh extension` can run any program.
+
+Everything else, dbt included, stays sandboxed.
+
+An excluded command has none of the sandbox's limits, so `git_guard.py` checks each one before it runs. It blocks:
+
+- force-pushing, deleting remote branches and pushing to `main` or `master`;
+- git options that run a local program: `--upload-pack`, `--receive-pack`, `--exec`, remote helpers (`helper::address`) and `--recurse-submodules`;
+- reading a file from outside the project or the temporary folder: `git commit -F`, `--template` and `--pathspec-from-file`, `gh … --body-file`, and `gh api -F field=@file` or `--input`;
+- `gh pr merge`, approving a PR (`gh pr review -a` or `--approve`, or an `APPROVE` review through `gh api`), `gh alias`, `gh extension` and `gh auth` other than `status`;
+- `gh api` calls other than reads and a short list of PR and issue writes (`GH_API_WRITES` in `git_guard.py`), so no merges, code pushes, settings changes or GraphQL. `--hostname`, `--verbose`, full URLs and method-override headers are blocked too.
+
+Because `git commit` runs `.git/hooks` and reads `.git/config` outside the sandbox, sandboxed commands may not write to either (`sandbox.filesystem.denyWrite`). A sandboxed `git config`, `git remote add` or `git branch --set-upstream-to` therefore fails; `git push -u` still sets the upstream, because it runs outside the sandbox. `.claude/` and the gitleaks files are write-protected in the same way, so a shell command cannot change them either.
+
+Agents must run these commands plainly from the repo root. A `cd … &&` prefix, `git -C` or an environment-variable prefix stops the command matching, so it stays in the sandbox, where it fails.
 
 ## Windows
 
