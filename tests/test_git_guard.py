@@ -1,0 +1,211 @@
+"""Tests for guardrails/hooks/git_guard.py. Run with: python -m unittest discover -s tests"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HOOK = Path(__file__).resolve().parent.parent / "guardrails" / "hooks" / "git_guard.py"
+sys.path.insert(0, str(HOOK.parent))
+import git_guard  # noqa: E402
+
+HEREDOC_COMMIT = """git commit -q -F - <<'EOF'
+Block git push --force and git reset --hard
+
+Explain why.
+EOF"""
+
+HEREDOC_SUBSTITUTION = """git commit -m "$(cat <<'EOF'
+Never git push origin main
+EOF
+)" && git push -u origin feature/x"""
+
+# (command, current branch) -> should be blocked
+BLOCK = [
+    ("git push --force", "feature/x"),
+    ("git push -f origin feature/x", "feature/x"),
+    ("git push --force-with-lease origin feature/x", "feature/x"),
+    ("git push --force-with-lease=feature/x:abc123 origin feature/x", "feature/x"),
+    ("git push -uf origin feature/x", "feature/x"),
+    ("git push origin +feature/x", "feature/x"),
+    ("git push origin +HEAD:feature/x", "feature/x"),
+    ("git push --mirror", "feature/x"),
+    ("git push origin --delete feature/old", "feature/x"),
+    ("git push origin :feature/old", "feature/x"),
+    ("git push --all origin", "feature/x"),
+    ("git push origin main", "feature/x"),
+    ("git push origin master", "feature/x"),
+    ("git push origin HEAD:main", "feature/x"),
+    ("git push origin feature/x:refs/heads/main", "feature/x"),
+    ("git push", "main"),
+    ("git push origin", "main"),
+    ("git push origin HEAD", "main"),
+    ("git push -u origin HEAD", "master"),
+    ("git push 2>&1 | tail -3", "main"),
+    ("git push", None),
+    ("git  push   --force", "feature/x"),
+    ("git -C ../other push --force", "feature/x"),
+    ("git -c user.name=x push -f", "feature/x"),
+    ("/usr/bin/git push -f", "feature/x"),
+    ("git.exe push -f", "feature/x"),
+    ("sudo git push -f", "feature/x"),
+    ("GIT_TRACE=1 git push -f", "feature/x"),
+    ("env GIT_TRACE=1 git push -f", "feature/x"),
+    ("cd repo && git push -f", "feature/x"),
+    ("git status; git push -f", "feature/x"),
+    ("true || git push -f", "feature/x"),
+    ("(git push -f)", "feature/x"),
+    ("echo $(git push -f)", "feature/x"),
+    ('echo "$(git push -f)"', "feature/x"),
+    ("echo `git push -f`", "feature/x"),
+    ('bash -c "git push -f"', "feature/x"),
+    ("sh -lc 'git reset --hard'", "feature/x"),
+    ("eval git push -f", "feature/x"),
+    ("git status\ngit push -f", "feature/x"),
+    ("git reset --hard", "feature/x"),
+    ("git reset --hard HEAD~1", "feature/x"),
+    ("git reset --hard origin/main", "feature/x"),
+    ("git clean -f", "feature/x"),
+    ("git clean -fd", "feature/x"),
+    ("git clean -xdf", "feature/x"),
+    ("git clean --force -d", "feature/x"),
+    ("git branch -D feature/old", "feature/x"),
+    ("git branch -d -f feature/old", "feature/x"),
+    ("git branch --delete --force feature/old", "feature/x"),
+    ("git branch -M main", "feature/x"),
+    ("git checkout .", "feature/x"),
+    ("git checkout -- .", "feature/x"),
+    ("git checkout -f feature/y", "feature/x"),
+    ("git checkout HEAD -- .", "feature/x"),
+    ("git restore .", "feature/x"),
+    ("git restore --worktree .", "feature/x"),
+    ("git restore -s HEAD~1 .", "feature/x"),
+    ("git restore --staged --worktree .", "feature/x"),
+    ("git restore :/", "feature/x"),
+    ("git -c alias.p=push p -f", "feature/x"),
+    ('git commit -m "x `git push -f`"', "feature/x"),
+]
+
+ALLOW = [
+    ("git push origin feature/x", "feature/x"),
+    ("git push -u origin feature/x", "feature/x"),
+    ("git push -u origin claude/04-git-guard", "claude/04-git-guard"),
+    ("git push", "feature/x"),
+    ("git push origin HEAD", "feature/x"),
+    ("git push origin HEAD:feature/x", "feature/x"),
+    ("git push origin feature/x 2>&1 | grep -v negotiation", "feature/x"),
+    ("git push --tags origin", "feature/x"),
+    ("git push origin v0.1.0", "feature/x"),
+    ("git status", "main"),
+    ("git log --oneline -5", "main"),
+    ("git diff --stat", "main"),
+    ("git fetch origin main", "main"),
+    ("git pull --ff-only", "main"),
+    ("git checkout -b feature/y", "main"),
+    ("git checkout -b feature/y origin/main", "main"),
+    ("git checkout feature/y", "main"),
+    ("git checkout -- models/example.sql", "feature/x"),
+    ("git restore models/example.sql", "feature/x"),
+    ("git restore --staged .", "feature/x"),
+    ("git reset", "feature/x"),
+    ("git reset --soft HEAD~1", "feature/x"),
+    ("git reset HEAD models/example.sql", "feature/x"),
+    ("git clean -n", "feature/x"),
+    ("git clean -fn", "feature/x"),
+    ("git clean --dry-run -fd", "feature/x"),
+    ("git branch -d feature/merged", "feature/x"),
+    ("git branch -m better-name", "feature/x"),
+    ("git commit -m 'Explain why git push -f is blocked'", "feature/x"),
+    (HEREDOC_COMMIT, "feature/x"),
+    (HEREDOC_SUBSTITUTION, "feature/x"),
+    ("echo 'git push --force'", "feature/x"),
+    ("grep -rn 'reset --hard' docs/", "feature/x"),
+    ("dbt build --target dev", "main"),
+    ("ls -la", None),
+    ("", None),
+]
+
+
+def no_alias(name, git_dir):
+    return None
+
+
+class TableTests(unittest.TestCase):
+    def test_blocked(self):
+        for command, branch in BLOCK:
+            with self.subTest(command=command, branch=branch):
+                reason = git_guard.check_command(command, lambda d, b=branch: b, no_alias)
+                self.assertIsNotNone(reason, f"should be blocked: {command!r} on {branch}")
+
+    def test_allowed(self):
+        for command, branch in ALLOW:
+            with self.subTest(command=command, branch=branch):
+                reason = git_guard.check_command(command, lambda d, b=branch: b, no_alias)
+                self.assertIsNone(reason, f"should be allowed: {command!r} on {branch}: {reason}")
+
+    def test_unparseable_git_command_is_blocked(self):
+        self.assertIsNotNone(git_guard.check_command('git commit -m "unclosed', lambda d: "f", no_alias))
+
+    def test_unparseable_other_command_is_allowed(self):
+        self.assertIsNone(git_guard.check_command('echo "unclosed', lambda d: "f", no_alias))
+
+    def test_alias_expanding_to_force_push_is_blocked(self):
+        aliases = {"pf": "push --force", "nuke": "!git reset --hard"}
+        lookup = lambda name, git_dir: aliases.get(name)  # noqa: E731
+        self.assertIsNotNone(git_guard.check_command("git pf", lambda d: "f", lookup))
+        self.assertIsNotNone(git_guard.check_command("git nuke", lambda d: "f", lookup))
+        self.assertIsNone(git_guard.check_command("git st", lambda d: "f", lookup))
+
+
+@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class HookEndToEndTests(unittest.TestCase):
+    """Run the hook as Claude Code does, against a real repository."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name)
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.env = env
+        for args in (["init", "-q", "-b", "main"], ["config", "user.email", "test@example.invalid"],
+                     ["config", "user.name", "Test"], ["commit", "-q", "--allow-empty", "-m", "init"],
+                     ["config", "alias.pf", "push --force"]):
+            subprocess.run(["git", *args], cwd=self.repo, check=True, env=env)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_hook(self, command, tool_name="Bash", raw=None):
+        payload = raw if raw is not None else json.dumps(
+            {"tool_name": tool_name, "tool_input": {"command": command}, "cwd": str(self.repo)})
+        return subprocess.run([sys.executable, str(HOOK)], input=payload, capture_output=True,
+                              text=True, env=self.env)
+
+    def checkout(self, branch):
+        subprocess.run(["git", "checkout", "-q", "-B", branch], cwd=self.repo, check=True, env=self.env)
+
+    def test_plain_push_on_main_is_blocked(self):
+        result = self.run_hook("git push origin")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("main", result.stderr)
+
+    def test_plain_push_on_feature_branch_is_allowed(self):
+        self.checkout("feature/x")
+        self.assertEqual(self.run_hook("git push origin").returncode, 0)
+
+    def test_real_alias_is_expanded(self):
+        self.checkout("feature/x")
+        self.assertEqual(self.run_hook("git pf").returncode, 2)
+
+    def test_other_tools_are_ignored(self):
+        self.assertEqual(self.run_hook("git push -f", tool_name="Edit").returncode, 0)
+
+    def test_bad_input_is_blocked(self):
+        self.assertEqual(self.run_hook(None, raw="not json").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
