@@ -16,7 +16,7 @@ matched as text, so `git -C dir push`, extra spaces, chained commands,
 parsed and mentions git, it is blocked: the safe default.
 
 Reads the hook JSON on stdin; exits 2 with a reason on stderr to block.
-Standard-library Python 3 only, so it runs on Windows and Linux (CI tests 3.12 and 3.13).
+Standard-library Python 3 only (with shell_parse.py beside it), so it runs on Windows and Linux (CI tests 3.12 and 3.13).
 
 Adapted from the idea in mattpocock/skills, skills/misc/git-guardrails-claude-code
 (MIT, Copyright (c) 2026 Matt Pocock; see LICENSE.mattpocock-skills). Rewritten.
@@ -26,15 +26,14 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import shlex
 import subprocess
 import sys
 from typing import Callable, Optional
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shell_parse import iter_commands, long_flags, positionals, short_flags, tokenise  # noqa: E402
+
 PROTECTED_BRANCHES = {"main", "master"}
-WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "nice", "xargs", "builtin"}
-SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # git options that take a separate value.
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"}
 WHOLE_TREE = {".", ":/", ":/.", "*", "./"}
@@ -67,108 +66,8 @@ def git_alias(name: str, git_dir: Optional[str]) -> Optional[str]:
     return out.stdout.strip() or None if out.returncode == 0 else None
 
 
-HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-
-
-def strip_heredocs(command: str) -> str:
-    """Remove here-document bodies, which are data (often commit messages), not commands."""
-    lines, out, pending = command.replace("\r\n", "\n").split("\n"), [], []
-    for line in lines:
-        if pending:
-            strip_tabs, delimiter = pending[0]
-            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
-                pending.pop(0)
-            continue
-        out.append(line)
-        pending.extend((m.group(1) == "-", m.group(3)) for m in HEREDOC.finditer(line))
-    return "\n".join(out)
-
-
-def tokenise(command: str) -> list[str]:
-    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=";&|()<>")
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    return list(lexer)
-
-
-def segments(tokens: list[str]) -> list[list[str]]:
-    """Split tokens into simple commands, dropping redirections such as 2>&1 or > file."""
-    out, current, skip_next = [], [], False
-    for token in tokens:
-        if skip_next:
-            skip_next = False
-            continue
-        if token and set(token) <= set(";&|()<>"):
-            if "<" in token or ">" in token:
-                if current and current[-1].isdigit():
-                    current.pop()
-                skip_next = True
-                continue
-            if current:
-                out.append(current)
-            current = []
-        else:
-            current.append(token)
-    if current:
-        out.append(current)
-    return out
-
-
-def strip_prefixes(argv: list[str]) -> list[str]:
-    """Drop leading VAR=value assignments and wrappers such as sudo or env."""
-    i = 0
-    while i < len(argv):
-        word = argv[i]
-        if "=" in word and not word.startswith("-") and word.split("=", 1)[0].isidentifier():
-            i += 1
-        elif os.path.basename(word) in WRAPPERS:
-            i += 1
-            while i < len(argv) and argv[i].startswith("-"):
-                i += 1
-        else:
-            break
-    return argv[i:]
-
-
 def is_git(word: str) -> bool:
     return os.path.basename(word).lower() in {"git", "git.exe"}
-
-
-def short_flags(args: list[str]) -> set[str]:
-    """Single-letter flags, with clusters such as -fdx split up."""
-    flags = set()
-    for arg in args:
-        if arg == "--":
-            break
-        if arg.startswith("-") and not arg.startswith("--") and len(arg) > 1:
-            flags.update(arg[1:])
-    return flags
-
-
-def long_flags(args: list[str]) -> set[str]:
-    flags = set()
-    for arg in args:
-        if arg == "--":
-            break
-        if arg.startswith("--"):
-            flags.add(arg.split("=", 1)[0])
-    return flags
-
-
-def positionals(args: list[str], with_value: set[str] = frozenset()) -> list[str]:
-    out, skip, after_dashdash = [], False, False
-    for arg in args:
-        if skip:
-            skip = False
-        elif after_dashdash:
-            out.append(arg)
-        elif arg == "--":
-            after_dashdash = True
-        elif arg.startswith("-"):
-            skip = arg in with_value
-        else:
-            out.append(arg)
-    return out
 
 
 def check_push(args: list[str], git_dir: Optional[str], branch_of: BranchLookup) -> Optional[str]:
@@ -263,51 +162,17 @@ def check_git(argv: list[str], branch_of: BranchLookup, alias_of: AliasLookup, d
     return None
 
 
-def shell_c_argument(args: list[str]) -> Optional[str]:
-    """The script passed to `bash -c` (or -lc, -ec ...), or None."""
-    for j, arg in enumerate(args):
-        if not arg.startswith("-") or arg.startswith("--"):
-            return None
-        if "c" in arg[1:]:
-            return args[j + 1] if j + 1 < len(args) else None
-    return None
-
-
 def check_command(command: str, branch_of: BranchLookup = current_branch,
                   alias_of: AliasLookup = git_alias, depth: int = 0) -> Optional[str]:
     """Return why the command is blocked, or None to allow it."""
-    command = strip_heredocs(command)
     try:
-        tokens = tokenise(command)
-    except ValueError:
-        return "the command could not be parsed safely" if "git" in command else None
-    for argv in segments(tokens):
-        argv = strip_prefixes(argv)
-        if not argv:
-            continue
-        head = os.path.basename(argv[0])
-        if head in SHELLS or head == "eval":
-            inner = " ".join(argv[1:]) if head == "eval" else shell_c_argument(argv[1:])
-            if inner and depth < 5:
-                reason = check_command(inner, branch_of, alias_of, depth + 1)
+        for _env, argv in iter_commands(command, depth):
+            if is_git(argv[0]):
+                reason = check_git(argv[1:], branch_of, alias_of, depth)
                 if reason:
                     return reason
-            continue
-        if is_git(argv[0]):
-            reason = check_git(argv[1:], branch_of, alias_of, depth)
-            if reason:
-                return reason
-    # Command substitutions: $(...) and backticks hide commands inside words.
-    for opener, closer in (("$(", ")"), ("`", "`")):
-        start = command.find(opener)
-        while start != -1 and depth < 5:
-            end = command.find(closer, start + len(opener))
-            if end == -1:
-                break
-            reason = check_command(command[start + len(opener):end], branch_of, alias_of, depth + 1)
-            if reason:
-                return reason
-            start = command.find(opener, end + 1)
+    except ValueError:
+        return "the command could not be parsed safely" if "git" in command else None
     return None
 
 
