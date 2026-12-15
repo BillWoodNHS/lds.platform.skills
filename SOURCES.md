@@ -15,7 +15,7 @@ Provenance for every skill or file adopted from outside this repository. Each en
 | Copied from commit | `4cf254eb8ad1036500595515332f8b3030c25cce` (upstream `main` HEAD, 2026-12-15) |
 | Last upstream change to this path | `fcf0071560d32913c9d4f820e0d7ca467c881619` (2026-08-15) |
 | Copied on | 2026-12-15 |
-| Local path | `.claude/skills/grill-me/` |
+| Local path | `core/skills/grill-me/` |
 | Status | Adopted verbatim |
 
 Files copied: `SKILL.md`, `agents/openai.yaml`.
@@ -32,9 +32,12 @@ Dependency: upstream `grill-me` is a thin wrapper. Its `SKILL.md` only says `Cal
 | Copied from commit | `4cf254eb8ad1036500595515332f8b3030c25cce` (upstream `main` HEAD, 2026-12-15) |
 | Last upstream change to this path | `1fffdf0c54d934d4cde43044cdf7477ec5284dfd` (2026-12-09) |
 | Copied on | 2026-12-15 |
-| Local path | `.claude/skills/grilling/` |
-| Status | Adopted verbatim |
+| Local path | `core/skills/grilling/` |
+| Status | Adapted |
 
 Files copied: `SKILL.md`, `agents/openai.yaml`.
 
-Changes: none to the upstream files. We added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
+Changes:
+
+- `SKILL.md` description: added "Do not use once requirements are agreed and the task is implementation, or for a quick factual question." Our skill bar (`CONTRIBUTING.md`) requires every skill an agent can start by itself to say when not to use it. 2026-12-15.
+- Added `LICENSE` (the upstream MIT licence) to meet the notice requirement.

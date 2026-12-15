@@ -1,0 +1,17 @@
+# Not active yet. When this repository moves to the organisation, rename this
+# file to .github/CODEOWNERS, replace the placeholders with real GitHub teams,
+# and turn on branch protection for main with "Require review from Code Owners".
+#
+# Later lines take precedence over earlier ones.
+
+# Default: Data Engineering maintains everything not owned below.
+*                       @<org>/<data-engineering-team>
+
+# Shared, team-agnostic skills and safety: Data Engineering, plus anyone the
+# department names as joint owners.
+/core/                  @<org>/<data-engineering-team>
+/.claude-plugin/        @<org>/<data-engineering-team>
+/SOURCES.md             @<org>/<data-engineering-team>
+
+# Other teams add a line for their own plugin folder, for example:
+# /analytics/           @<org>/<analytics-team>

@@ -1,0 +1,43 @@
+# lds.platform.skills
+
+Claude Code skills, hooks and standards for London Data Service (LDS) repos. This is the one place the team looks to find how AI coding agents may change our code, and what they must follow.
+
+The rules are enforced by automation (hooks, settings and CI) wherever possible, not by agents or people remembering them. The substance stays tool-agnostic so other agents can use it too.
+
+**Status:** pre-release. v0.1.0 is being built from [the PRD](docs/requirements/PRD.md) and [the plan](docs/requirements/plan.md), and tracked in [the v0.1.0 issues](https://github.com/BillWoodNHS/lds.platform.skills/issues?q=label%3Av0.1.0).
+
+## What is here
+
+| Folder | What it holds |
+| --- | --- |
+| `core/` | Plugin `lds-core`: team-agnostic skills for requirements, planning and repo setup |
+| `docs/requirements/` | The PRD and the v0.1.0 plan |
+| `scripts/`, `tests/` | The checks CI runs on this repo |
+
+Other folders (`data-engineering/`, `guardrails/`, `standards/`, `templates/`) arrive with the tasks that need them.
+
+### Skills
+
+| Skill | Plugin | What it does |
+| --- | --- | --- |
+| `grill-me` | `lds-core` | Starts a `grilling` session. Run it yourself; an agent will not start it. |
+| `grilling` | `lds-core` | Interviews you, a round of questions at a time, until a plan has no open decisions |
+
+## Install
+
+Full instructions, including the safety settings every consuming repo needs, come with v0.1.0. To try the skills now, in Claude Code:
+
+```
+/plugin marketplace add BillWoodNHS/lds.platform.skills
+/plugin install lds-core@lds-platform-skills
+```
+
+Skills do not make a repo safe on their own. Do not rely on this pre-release for that.
+
+## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Every skill copied or adapted from elsewhere is listed in [SOURCES.md](SOURCES.md) with its licence. Changes are in [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+Skills adopted from [mattpocock/skills](https://github.com/mattpocock/skills) are MIT licensed; each keeps its `LICENSE` file. A licence for the rest of this repository is to be decided before the move to the organisation.
