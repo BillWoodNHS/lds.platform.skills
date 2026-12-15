@@ -8,7 +8,7 @@ Hooks and settings that consuming repos commit, so the safe state does not depen
 | --- | --- |
 | [`hooks/git_guard.py`](hooks/git_guard.py) | Force-push in any form, deleting remote branches, pushing to `main` or `master` (including a plain `git push` from them), `reset --hard`, `clean -f`, `branch -D`/`-M`, `checkout .`, `checkout -f` and `restore .` |
 
-Hooks are standard-library Python 3.9+, so they run on Windows laptops and Linux CI alike. Each reads Claude Code's `PreToolUse` JSON on stdin and exits with code 2 and a reason to block. Its tests are in `tests/`, and CI runs them on Ubuntu and Windows.
+Hooks are standard-library Python 3 (CI tests 3.12 and 3.13), so they run on Windows laptops and Linux CI alike. Each reads Claude Code's `PreToolUse` JSON on stdin and exits with code 2 and a reason to block. Its tests are in `tests/`, and CI runs them on Ubuntu and Windows.
 
 ## What hooks are, and are not
 

@@ -16,7 +16,7 @@ matched as text, so `git -C dir push`, extra spaces, chained commands,
 parsed and mentions git, it is blocked: the safe default.
 
 Reads the hook JSON on stdin; exits 2 with a reason on stderr to block.
-Standard-library Python 3.9+ only, so it runs on Windows and Linux.
+Standard-library Python 3 only, so it runs on Windows and Linux (CI tests 3.12 and 3.13).
 
 Adapted from the idea in mattpocock/skills, skills/misc/git-guardrails-claude-code
 (MIT, Copyright (c) 2026 Matt Pocock; see LICENSE.mattpocock-skills). Rewritten.
