@@ -6,6 +6,7 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Added
 
+- Roadmap after v0.1.0 (PRD section 10): v0.2.0 completes the workflow, v0.3.0 reviews the planning and knowledge skills, v0.4.0 researches data engineering skills.
 - Synthetic dbt fixture (`tests/fixtures/dbt_project/`) on local DuckDB: one seed, one model, an expected-output seed and a singular test. CI builds it and checks that a deliberately broken model fails.
 - Git guardrail hook (`guardrails/hooks/git_guard.py`), adapted from `mattpocock/skills`: blocks force-push, deleting remote branches, pushing to `main` or `master`, `reset --hard`, `clean -f`, `branch -D`, `checkout .` and `restore .`; allows feature-branch pushes. Tested on Ubuntu and Windows in CI.
 - README, CONTRIBUTING (PR rules, versioning, adding a skill or a team plugin) and `CODEOWNERS.example` for the move to the organisation.
