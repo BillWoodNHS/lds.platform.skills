@@ -154,8 +154,37 @@ Folders appear only when the task that needs them lands.
 | `CODEOWNERS`, required reviewers and branch protection on this repo's `main` (not available on the current personal plan) | When the repo moves to the organisation |
 | Agent access to Snowflake under the conditions in 5.2 | When a reference-only database and agent user exist |
 | Removing production credentials from developer laptops | Outside this repo; owner to raise |
-| `lds.datapoints` and `lds.reference` variants | v0.2.0 |
 | Adoption by the NHSISL transform repos (TPP, EMIS, OLIDS_Enrichment, OLIDS_Share), which first need a CHANGELOG and `AGENTS.md` | After v0.1.0 |
 | Model layering names, masking and row-access conventions | When a shared pattern exists |
 | Optional patient-identifier scanning | After v0.1.0 |
 | `improve-codebase-architecture` | After v0.1.0 |
+| `to-questionnaire` (turn a question into a form for someone else, for example IG) | Not scheduled; raise when needed |
+
+## 10. Roadmap after v0.1.0
+
+Agreed 2026-12-15. v0.1.0 is unchanged. Each later stage starts only once the one before it has shipped, and each item is a GitHub issue labelled with its stage. Every upstream skill reviewed here comes from `mattpocock/skills` (MIT) at commit `4cf254eb8ad1036500595515332f8b3030c25cce` unless an issue says otherwise.
+
+### v0.2.0: complete the workflow
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| `code-review` (#20) | Adapt | Two axes: standards (`standards/dbt.md` and variants) and spec (the issue or `docs/requirements/` spec). Replace the general code-smell list with SQL and dbt smells. Rename it, because Claude Code has a built-in `/code-review`. |
+| `implement` (#21) | Adapt | Ticket, then `dbt-tdd`, then the review skill, then commit. |
+| `diagnosing-bugs` (#22) | Adapt | Reproduce data bugs on DuckDB with synthetic data; keep the redaction rules; cut to under 500 words. |
+| `pr` (#23) | Adapt | Add CHANGELOG and test-evidence lines. Its Summary section comes from Humanlayer's `show-me` skill (see upstream `CREDITS.md`): check that licence before adopting. |
+| `lds.datapoints` and `lds.reference` standards variants (#24, #25) | New | Moved here from the open decisions. |
+
+### v0.3.0: review how to adapt the planning and knowledge skills
+
+Each item is a review, not a build: read the skill, try it on a realistic LDS scenario, and recommend adopt, adapt or skip, with what an adaptation would change. Building follows in a later issue if the recommendation is accepted.
+
+| Item | Question to answer |
+| --- | --- |
+| `wayfinder` (#26) | Does planning large work as a map of decision tickets fit LDS, and how does it relate to the better issue process (section 9)? |
+| `handoff` (#27) | Should agents hand work between sessions with a written note, and where may that note live given the redaction rules? |
+| `triage` (#28) | Can its triage roles and labels become the better issue-management process (section 9)? |
+| Decision records: `domain-modeling` and `grill-with-docs` (#29) | Should LDS repos keep a glossary and decision records (ADRs) alongside, or instead of, `docs/open-questions.md` and `docs/placeholders.md`? `grill-with-docs` is `grilling` that also writes those records, so the two are reviewed together. |
+
+### v0.4.0: research data engineering skills
+
+Research, from primary sources, what agent skills and guidance exist for data engineering beyond `mattpocock/skills` (for example for dbt, Snowflake, SQL linting and data quality), and recommend which to adopt, adapt or write. The output is a research note in `docs/research/` and a set of follow-up issues (#30). Licence checks and `SOURCES.md` rules apply to anything adopted.
