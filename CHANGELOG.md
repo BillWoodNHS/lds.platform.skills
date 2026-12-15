@@ -6,5 +6,14 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Added
 
+- README, CONTRIBUTING (PR rules, versioning, adding a skill or a team plugin) and `CODEOWNERS.example` for the move to the organisation.
+- Plugin marketplace (`.claude-plugin/marketplace.json`) with the `lds-core` plugin.
+- `.gitignore` for Python, dbt and local secrets files.
+- CI: `scripts/check_repo.py` checks the marketplace, plugin versions and every skill's frontmatter and length; a CHANGELOG entry is required on every PR.
 - `grill-me` and `grilling` skills, copied unchanged from `mattpocock/skills` (MIT), with provenance in `SOURCES.md`.
 - `docs/requirements/PRD.md` and `docs/requirements/plan.md`: requirements and the v0.1.0 plan agreed in a grilling session.
+
+### Changed
+
+- `grill-me` and `grilling` moved from `.claude/skills/` into the `lds-core` plugin (`core/skills/`).
+- `grilling` description now says when not to use it.

@@ -1,0 +1,16 @@
+{
+  "name": "lds-platform-skills",
+  "owner": {
+    "name": "London Data Service, Data Engineering"
+  },
+  "metadata": {
+    "description": "Claude Code skills, hooks and standards for London Data Service repos."
+  },
+  "plugins": [
+    {
+      "name": "lds-core",
+      "source": "./core",
+      "description": "Team-agnostic skills: requirements, planning and repo setup."
+    }
+  ]
+}

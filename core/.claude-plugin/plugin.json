@@ -1,0 +1,9 @@
+{
+  "name": "lds-core",
+  "version": "0.0.0",
+  "description": "Team-agnostic skills for London Data Service repos: requirements, planning and repo setup.",
+  "author": {
+    "name": "London Data Service, Data Engineering"
+  },
+  "license": "MIT"
+}
