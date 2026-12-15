@@ -1,0 +1,32 @@
+# Synthetic dbt project used to test this repo's hooks and skills.
+# Local DuckDB only. All data is made up.
+name: lds_fixture
+version: "1.0.0"
+config-version: 2
+profile: lds_fixture
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+
+clean-targets: ["target", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+seeds:
+  lds_fixture:
+    +schema: seeds
+    synthetic:
+      +column_types:
+        observation_id: varchar
+        sk_patient_id: varchar
+        snomed_code: varchar
+        clinical_date: date
+        is_deleted: boolean
+    expected:
+      +column_types:
+        observation_id: varchar
+        sk_patient_id: varchar
+        snomed_code: varchar
+        clinical_date: date

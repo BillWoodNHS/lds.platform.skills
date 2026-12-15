@@ -53,3 +53,28 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Test hooks
         run: python -m unittest discover -s tests -p "test_*_guard.py" -v
+
+  dbt-fixture:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/fixtures/dbt_project
+    env:
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dbt (pinned)
+        run: pip install -r requirements.txt
+      - name: Build and test the synthetic fixture on DuckDB
+        run: dbt build --profiles-dir . --project-dir .
+      - name: Prove the expected-output test catches a broken model
+        run: |
+          sed -i 's/^where not is_deleted/-- filter removed/' models/observation.sql
+          if dbt build --profiles-dir . --project-dir .; then
+            echo "::error::The broken model passed; the expected-output test has no teeth."
+            exit 1
+          fi
+          git checkout -- models/observation.sql

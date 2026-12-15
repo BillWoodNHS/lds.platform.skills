@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: observation
+    description: Synthetic conformed observations, one row per observation. Deleted records are dropped.
+    columns:
+      - name: observation_id
+        description: Synthetic observation identifier.
+        data_tests:
+          - unique
+          - not_null
+      - name: sk_patient_id
+        description: Synthetic patient key.
+        data_tests:
+          - not_null
+      - name: snomed_code
+        description: SNOMED CT concept id (synthetic choice of real public codes).
+      - name: clinical_date
+        description: Date of the observation, when known.
