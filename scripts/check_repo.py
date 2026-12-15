@@ -111,7 +111,13 @@ def inside(root: Path, rel: str, folders: tuple[str, ...]) -> bool:
         path.is_relative_to((root / folder).resolve()) for folder in folders)
 
 
-def check_enforcer(item: str, root: Path, deny: set[str]) -> str | None:
+def hook_commands(settings: dict) -> list[str]:
+    """Return the command of every hook in the settings template's `hooks`."""
+    return [hook["command"] for groups in settings.get("hooks", {}).values() for group in groups
+            for hook in group.get("hooks", []) if isinstance(hook.get("command"), str)]
+
+
+def check_enforcer(item: str, root: Path, deny: set[str], hooks: list[str]) -> str | None:
     """Return a problem with one `Enforced by` item, or None if what it names exists."""
     if item == "review":
         return None
@@ -119,6 +125,10 @@ def check_enforcer(item: str, root: Path, deny: set[str]) -> str | None:
         path = match.group(1)
         if not inside(root, path, (HOOKS_DIR,)):
             return f"hook '{path}' is not a file in {HOOKS_DIR}"
+        installed = f".claude/hooks/{Path(path).name}"
+        if not any(installed in command for command in hooks):
+            return (f"hook '{path}' is not run by any hook in {SETTINGS_TEMPLATE.as_posix()} "
+                    f"(as {installed})")
         return None
     if match := CI.fullmatch(item):
         path, job = match.groups()
@@ -153,11 +163,17 @@ def check_standards(root: Path) -> list[str]:
         return [f"{rel}: cannot read: {exc}"]
     errors = []
     deny: set[str] = set()
+    hooks: list[str] = []
     try:
         settings = json.loads((root / SETTINGS_TEMPLATE).read_text(encoding="utf-8"))
         deny = {rule for rule in settings["permissions"]["deny"] if isinstance(rule, str)}
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append(f"{SETTINGS_TEMPLATE.as_posix()}: cannot read permissions.deny: {exc!r}")
+    else:
+        try:
+            hooks = hook_commands(settings)
+        except (AttributeError, KeyError, TypeError) as exc:
+            errors.append(f"{SETTINGS_TEMPLATE.as_posix()}: cannot read hooks: {exc!r}")
 
     # Each `###` heading starts a rule; it ends at the next heading of any level.
     # Fenced code is dropped first, so a `# comment` in it is not a heading.
@@ -179,7 +195,7 @@ def check_standards(root: Path) -> list[str]:
         if not enforced:
             errors.append(f"{rel}: rule '{rule}' has no '**Enforced by:**' line naming an enforcer")
         for item in enforced:
-            if problem := check_enforcer(item, root, deny):
+            if problem := check_enforcer(item, root, deny, hooks):
                 errors.append(f"{rel}: rule '{rule}': {problem}")
         sources = [s.strip() for s in field(section, "Sources").split(",") if s.strip()]
         if not sources:

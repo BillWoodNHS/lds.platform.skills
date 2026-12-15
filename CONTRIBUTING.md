@@ -47,7 +47,7 @@ What the rule asks, in a sentence or two.
 ```
 
 - The rule ID is lower case with hyphens. The rules in PRD 5.7 are listed by ID in `PRD_RULES` in `scripts/check_repo.py`: change that list and the PRD together.
-- `Enforced by` lists one or more enforcers, separated by `;`: `hook` (a file in `guardrails/hooks/`), `CI` (a workflow file in `.github/workflows/` or `guardrails/workflows/`, and a job in it), `deny` (a rule in `guardrails/settings.template.json`'s `permissions.deny`), or `review` where nothing automatic covers the rule. CI fails if a named hook, workflow, job or deny rule does not exist.
+- `Enforced by` lists one or more enforcers, separated by `;`: `hook` (a file in `guardrails/hooks/` that a hook in `guardrails/settings.template.json` runs), `CI` (a workflow file in `.github/workflows/` or `guardrails/workflows/`, and a job in it), `deny` (a rule in `guardrails/settings.template.json`'s `permissions.deny`), or `review` where nothing automatic covers the rule. CI fails if a named hook, workflow, job or deny rule does not exist.
 - `Sources` names the LDS repos the rule comes from, separated by commas.
 
 ## Adding a plugin for your team

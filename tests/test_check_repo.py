@@ -31,6 +31,7 @@ class RepoTree:
         # The real standards and everything they name as an enforcer.
         for rel in ("standards/dbt.md", "guardrails/settings.template.json",
                     "guardrails/hooks/dbt_guard.py", "guardrails/hooks/git_guard.py",
+                    "guardrails/hooks/shell_parse.py",
                     ".github/workflows/checks.yml", ".github/workflows/secrets-scan.yml",
                     "guardrails/workflows/secrets-scan.yml"):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -165,6 +166,17 @@ class StandardsTests(unittest.TestCase):
         errors = self.errors_after("hook `guardrails/hooks/dbt_guard.py`",
                                    "hook `guardrails/hooks/no_such_guard.py`")
         self.assertIn("hook 'guardrails/hooks/no_such_guard.py' is not a file", errors)
+
+    def test_hook_file_not_run_by_the_settings_fails(self):
+        # shell_parse.py is a helper the hooks import, not a hook the settings run.
+        errors = self.errors_after("hook `guardrails/hooks/dbt_guard.py`",
+                                   "hook `guardrails/hooks/shell_parse.py`")
+        self.assertIn("hook 'guardrails/hooks/shell_parse.py' is not run by any hook", errors)
+
+    def test_hook_removed_from_settings_fails(self):
+        errors = self.errors_after("/.claude/hooks/dbt_guard.py", "/.claude/hooks/other.py",
+                                   rel="guardrails/settings.template.json")
+        self.assertIn("hook 'guardrails/hooks/dbt_guard.py' is not run by any hook", errors)
 
     def test_hook_outside_hooks_folder_fails(self):
         errors = self.errors_after("hook `guardrails/hooks/dbt_guard.py`", "hook `scripts/check_repo.py`")
