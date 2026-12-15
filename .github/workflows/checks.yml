@@ -38,3 +38,17 @@ jobs:
             echo "::error::Every PR needs a CHANGELOG.md entry under [Unreleased]."
             exit 1
           fi
+
+  hooks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: Test hooks
+        run: python -m unittest discover -s tests -p "test_*_guard.py" -v
