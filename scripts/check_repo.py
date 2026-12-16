@@ -45,9 +45,11 @@ MAX_VARIANT_WORDS = 500
 BASE_LINK = re.compile(r"\]\(\.\./dbt\.md(?:#[^)\s]*)?\)")
 # Words that loosen a rule. A heuristic on top of the structural checks, not a proof: review still
 # reads every variant. An author who means something else rephrases.
+# Any form: spacing across a line break, typographic apostrophes, contractions and other endings.
 RELAXING = re.compile(
-    r"\b(does not apply|do not apply|doesn't apply|don't apply|need not|not required|optional"
-    r"|exempt\w*|except|waive\w*|overrid\w*|relax\w*)\b", re.IGNORECASE)
+    r"\b((?:does|do|did|will)\s+not\s+apply|(?:doesn|don|didn|won)['\u2019]t\s+apply"
+    r"|need\s+not|needn['\u2019]t|(?:not|\w+n['\u2019]t)\s+required|optional\w*|exempt\w*"
+    r"|except(?!ion)\w*|waiv\w*|overrid\w*|overrod\w*|relax\w*)\b", re.IGNORECASE)
 RULE_HEADING = re.compile(r"### ([a-z0-9-]+): \S.*")
 VARIANT_HEADING = re.compile(r"### (?:(extends) )?([a-z0-9-]+): \S.*")
 HOOK = re.compile(r"hook `([^`]+)`")
@@ -268,14 +270,16 @@ def check_variant(path: Path, root: Path, base: set[str],
     if words > MAX_VARIANT_WORDS:
         errors.append(f"{rel}: {words} words; keep a variant under {MAX_VARIANT_WORDS}")
     prose = without_code(text)
-    anchors = re.findall(r"dbt\.md#([^)\s]+)", text)
+    # Any capitalisation, and `_` for `-`: `Local-DuckDB` and `local_duckdb` name the rule too.
+    anchors = [a.lower().replace("_", "-") for a in re.findall(r"dbt\.md#([^)\s]+)", text)]
     for rule in sorted(SAFETY_RULES):
-        named = re.search(rf"(?<![a-z0-9-]){re.escape(rule)}(?![a-z0-9-])", text)
+        spelled = re.escape(rule).replace(r"\-", "[-_]")
+        named = re.search(rf"(?<![a-z0-9_-]){spelled}(?![a-z0-9_-])", text, re.IGNORECASE)
         linked = any(a == rule or a.startswith(f"{rule}-") for a in anchors)
         if named or linked:
             errors.append(f"{rel}: names safety rule '{rule}'; a variant may not extend, restate "
                           "or qualify a safety rule, which applies in full")
-    for phrase in sorted({m.group(1).lower() for m in RELAXING.finditer(prose)}):
+    for phrase in sorted({" ".join(m.group(1).lower().split()) for m in RELAXING.finditer(prose)}):
         errors.append(f"{rel}: '{phrase}' reads as relaxing a rule; variants extend, never relax. "
                       "Rephrase if that is not meant")
     seen = set()
