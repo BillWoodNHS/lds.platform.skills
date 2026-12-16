@@ -85,7 +85,8 @@ Agents test only on **local DuckDB with synthetic data**, as every LDS repo alre
 
 ### 5.7 Standards
 
-- `standards/dbt.md` holds the rules the LDS repos already share: failing test first with a worked synthetic example and expected output; never invent values (placeholders and `docs/open-questions.md`); synthetic data only; contracts are law; yes/no columns named `is_`/`has_`; CHANGELOG entry on every PR and semver releases (every consuming repo keeps a CHANGELOG; pre-1.0 until its first tag); sqlfluff runs where configured (each repo keeps its own dialect and rules; not required where a repo has not adopted it); never hand-edit generated files; dbt's anonymous usage statistics turned off (`send_anonymous_usage_stats: false`).
+- `standards/dbt.md` holds the rules the LDS repos already share: failing test first with a worked synthetic example and expected output; never invent values (placeholders and `docs/open-questions.md`); synthetic data only; contracts are law; yes/no columns named `is_`/`has_`; CHANGELOG entry on every PR and semver releases (every consuming repo keeps a CHANGELOG; pre-1.0 until its first tag); sqlfluff runs where configured (each repo keeps its own dialect and rules; not required where a repo has not adopted it); never hand-edit generated files; dbt's anonymous usage statistics turned off (`send_anonymous_usage_stats: false`); engine-specific SQL lives in macros, not models, with exceptions only by an `lds-exception` comment that points to an issue; no database or warehouse names in model configs, only variables defined in one place; a committed `env.example` (not `.env.example`) listing every environment variable the project reads, names only; single-column macros return an expression without an alias. Added 2026-12-16 (#46).
+- **Guidance is not a rule.** `standards/dbt.md` may end with a `## Guidance` chapter of advice with no enforcer, such as preferring standard ANSI SQL.
 - **Variants extend, never relax.** A variant is short, lists only what differs for that repo, links to the shared file, and cannot weaken a safety rule. Detail that belongs to one repo stays in that repo's own `AGENTS.md` or `CLAUDE.md`.
 - v0.1.0 ships the `lds.core.engine` variant (it also covers `lds.data-ingestion`).
 
@@ -175,6 +176,7 @@ Agreed 2026-12-15. v0.1.0 is unchanged. Each later stage starts only once the on
 | `diagnosing-bugs` (#22) | Adapt | Reproduce data bugs on DuckDB with synthetic data; keep the redaction rules; cut to under 500 words. |
 | `pr` (#23) | Adapt | Add CHANGELOG and test-evidence lines. Its Summary section comes from Humanlayer's `show-me` skill (see upstream `CREDITS.md`): check that licence before adopting. |
 | `lds.datapoints` and `lds.reference` standards variants (#24, #25) | New | Moved here from the open decisions. |
+| Publish dbt docs as GitHub Pages (#47) | Review | Recommend adopt, adopt with conditions, or skip, after checking Pages visibility for private repos, an information governance view, how to build the catalog without an agent touching Snowflake, and who would use it. |
 
 ### v0.3.0: review how to adapt the planning and knowledge skills
 

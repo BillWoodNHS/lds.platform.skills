@@ -264,6 +264,53 @@ class StandardsTests(unittest.TestCase):
         self.assertEqual(check_repo.check(self.tree.root), [])
 
 
+class GuidanceTests(unittest.TestCase):
+    """The `## Guidance` chapter of standards/dbt.md: items with no enforcer, which are not rules."""
+
+    ITEM = "### ansi-sql: Prefer standard ANSI SQL"
+    CASES = [
+        # (name, old text in the real standards, new text, expected error or None for a pass)
+        ("guidance needs no enforcer", "", "", None),
+        ("guidance with an enforcer", ITEM, ITEM + "\n\n**Enforced by:** review",
+         "guidance 'ansi-sql' names an enforcer or safety tag"),
+        ("guidance with a safety tag", ITEM, ITEM + "\n\n**Safety:** yes",
+         "guidance 'ansi-sql' names an enforcer or safety tag"),
+        ("malformed guidance heading", ITEM, "### Prefer standard ANSI SQL",
+         "guidance heading '### Prefer standard ANSI SQL' is not in the form"),
+        ("guidance ID used by a rule", ITEM, "### contracts: Prefer standard ANSI SQL",
+         "'contracts' appears more than once"),
+        ("rule moved under guidance loses its enforcer check", "## Guidance",
+         "## Guidance\n\n### contracts: Contracts are law\n\n**Enforced by:** hook `nowhere.py`",
+         "guidance 'contracts' names an enforcer"),
+        ("a later chapter is rules again", ITEM,
+         ITEM + "\n\nText.\n\n## More rules\n\n### orphan: No enforcer\n\nText.",
+         "rule 'orphan' has no '**Enforced by:**' line"),
+    ]
+
+    def test_cases(self):
+        for name, old, new, expected in self.CASES:
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                tree = RepoTree(Path(tmp))
+                text = tree.read("standards/dbt.md")
+                self.assertIn(old, text)
+                tree.write("standards/dbt.md", text.replace(old, new, 1) if old else text)
+                errors = " ".join(check_repo.check(tree.root))
+                if expected is None:
+                    self.assertEqual(errors, "")
+                else:
+                    self.assertIn(expected, errors)
+
+    def test_removing_an_enforcer_from_a_rule_still_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = RepoTree(Path(tmp))
+            text = tree.read("standards/dbt.md")
+            rule = section(text, "macro-expressions")
+            tree.write("standards/dbt.md", text.replace(
+                rule, rule.replace("**Enforced by:** review\n", ""), 1))
+            self.assertIn("rule 'macro-expressions' has no '**Enforced by:**' line",
+                          " ".join(check_repo.check(tree.root)))
+
+
 GOOD_VARIANT = """# example variant
 
 Adds to [the dbt standards](../dbt.md) for one repo.
