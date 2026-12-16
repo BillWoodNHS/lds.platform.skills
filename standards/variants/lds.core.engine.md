@@ -22,7 +22,7 @@ The configuration that holds an undecided value is `lds_engine.yml` for engine s
 
 ### extends generated-files: lds-engine output is generated, and the generator is input
 
-A file whose first line starts `-- lds-engine: generated from` is generated. Its input is the dataset manifests and `lds_engine.yml`; in lds.core.engine the generator's own code is input too, so its committed example output is regenerated with any change to it.
+A file whose first line is a comment starting `lds-engine: generated` (`--` in SQL, `#` in YAML) is generated. Its input is the dataset manifests and `lds_engine.yml`; in lds.core.engine the generator's own code is input too, so its committed example output is regenerated with any change to it.
 
 **Enforced by:** review
 **Sources:** lds.core.engine, lds.data-ingestion
