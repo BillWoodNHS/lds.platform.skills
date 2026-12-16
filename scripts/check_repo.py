@@ -43,15 +43,13 @@ SAFETY_RULES = {"synthetic-data", "local-duckdb", "no-usage-stats"}
 VARIANTS_DIR = Path("standards/variants")
 MAX_VARIANT_WORDS = 500
 BASE_LINK = re.compile(r"\]\(\.\./dbt\.md(?:#[^)\s]*)?\)")
-# Words that loosen a rule. A heuristic on top of the structural checks, not a proof: review still
-# reads every variant. An author who means something else rephrases.
-# Any form: spacing across a line break, typographic apostrophes, contractions and other endings.
-RELAXING = re.compile(
-    r"\b((?:does|do|did|will)\s+not\s+apply|(?:doesn|don|didn|won)['\u2019]t\s+apply"
-    r"|need\s+not|needn['\u2019]t|(?:not|\w+n['\u2019]t)\s+required|optional\w*|exempt\w*"
-    r"|except(?!ion)\w*|waiv\w*|overrid\w*|overrod\w*|relax\w*)\b", re.IGNORECASE)
 RULE_HEADING = re.compile(r"### ([a-z0-9-]+): \S.*")
 VARIANT_HEADING = re.compile(r"### (?:(extends) )?([a-z0-9-]+): \S.*")
+# A heading of another level, or bold text, that starts like a rule: `#### contracts: ...`,
+# `**extends contracts:** ...`. Its ID is checked against the base rule IDs.
+OTHER_HEADING = re.compile(r"^(?:#{1,2}|#{4,6}) +(.*)$", re.MULTILINE)
+BOLD = re.compile(r"\*\*(.+?)\*\*|__(.+?)__", re.DOTALL)
+RULE_START = re.compile(r"(?:extends\s+)?`?([a-z0-9_-]+)`?\s*(?::|$)", re.IGNORECASE)
 HOOK = re.compile(r"hook `([^`]+)`")
 CI = re.compile(r"CI `([^`]+)` job `([^`]+)`")
 DENY = re.compile(r"deny `([^`]+)`")
@@ -257,7 +255,7 @@ def check_standards(root: Path, deny: set[str], hooks: list[str]) -> tuple[list[
 def check_variant(path: Path, root: Path, base: set[str],
                   deny: set[str], hooks: list[str]) -> list[str]:
     """A variant links to the base, stays short, and only adds rules or extends base rules that
-    are not safety rules. It does not name a safety rule or use words that loosen a rule."""
+    are not safety rules. It does not name a safety rule, and every rule is a `###` heading."""
     rel = path.relative_to(root).as_posix()
     try:
         text = path.read_text(encoding="utf-8")
@@ -279,9 +277,14 @@ def check_variant(path: Path, root: Path, base: set[str],
         if named or linked:
             errors.append(f"{rel}: names safety rule '{rule}'; a variant may not extend, restate "
                           "or qualify a safety rule, which applies in full")
-    for phrase in sorted({" ".join(m.group(1).lower().split()) for m in RELAXING.finditer(prose)}):
-        errors.append(f"{rel}: '{phrase}' reads as relaxing a rule; variants extend, never relax. "
-                      "Rephrase if that is not meant")
+    defined = [m.group(1) for m in OTHER_HEADING.finditer(prose)]
+    defined += [m.group(1) or m.group(2) for m in BOLD.finditer(prose)]
+    for found in defined:
+        start = RULE_START.match(found.strip())
+        rule = start and start.group(1).lower().replace("_", "-")
+        if rule in base:
+            errors.append(f"{rel}: '{found.strip()}' defines base rule '{rule}' outside a '###' "
+                          "heading; every rule in a variant is a '### ' heading")
     seen = set()
     for heading, section in rule_sections(text):
         match = VARIANT_HEADING.fullmatch(heading)

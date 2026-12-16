@@ -58,9 +58,14 @@ A variant, `standards/variants/<repo>.md`, holds only what differs for one repo 
 - does not link to the base as `](../dbt.md)`, or is over 500 words;
 - has a `###` rule heading that is not `### extends base-rule-id: ...` (a base rule it adds to) or `### new-rule-id: ...` (a rule the base does not have); a new rule must not reuse a base rule's ID;
 - names a safety rule anywhere, in any capitals or with `_` for `-`, including in a heading, a link anchor or code. A variant cannot touch a safety rule at all;
-- uses a word that loosens a rule: "does not apply", "need not", "not required", "optional", "exempt", "except", "waive", "override" or "relax" in any form. This is a heuristic: rephrase if you meant something else. Review still reads every variant for anything that weakens the base.
+- defines a base rule anywhere but a `###` heading: a heading of another level (`##`, `####` and so on) or bold text that starts with a base rule's ID, with or without `extends`, in any capitals or with `_` for `-`. Every rule in a variant is a `###` heading.
 
 Each rule in a variant has the same `Enforced by` and `Sources` lines as a base rule.
+
+These checks are structural: they do not read what a rule says. Review reads every variant for anything that weakens the base, and covers two known limits of the check:
+
+- a new rule whose ID starts with a safety rule's ID (for example `### local-duckdb-ci: ...`) passes;
+- a new rule that restates a base or safety rule under a reworded ID (for example `### localduckdb: ...`) passes.
 
 ## Adding a plugin for your team
 

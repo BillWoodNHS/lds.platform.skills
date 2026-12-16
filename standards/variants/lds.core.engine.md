@@ -31,7 +31,7 @@ lds.core.engine's snapshot tests and lds.data-ingestion's `lds-engine check` cat
 
 ### environment-files: Platform names live only in the engine's environment files
 
-Account, warehouse, storage, integration and role names are written only in lds.core.engine's `environments/<env>.yml`; lds.data-ingestion reads the same files through its submodule. Templates and committed generated output refer to them by placeholder, filled in at build time. A name not yet decided is a placeholder, marked as above.
+Account, warehouse, storage, integration and role names are written only in lds.core.engine's `environments/<env>.yml`; lds.data-ingestion reads the same files through its submodule. Templates and committed generated output refer to them by placeholder, filled in at build time. A real name is written there only once it has been given; an agent never invents one, and keeps the placeholder, marked as above, until then.
 
 **Enforced by:** review
 **Sources:** lds.core.engine, lds.data-ingestion
