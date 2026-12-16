@@ -85,6 +85,14 @@ CASES = [
     ("unused exception", "models/observation.sql",
      "-- lds-exception: engine-neutral-models #12 reason\nselect 1 as x", "remove the comment"),
 
+    ("table aliased target is not branching", "models/observation.sql",
+     "select t.id from {{ ref('seed') }} as target join y as t on target.name = t.name", None),
+    ("Jinja in a SQL comment is still rendered", "models/observation.sql",
+     "-- {% if target.type == 'snowflake' %}\nselect 1 as x\n-- {% endif %}", "engine-specific SQL"),
+    ("'--' in a string does not hide a branch", "models/observation.sql",
+     "select concat(a, '--', b) {% if target.type == 'snowflake' %}, x{% endif %} as y",
+     "engine-specific SQL"),
+
     # no-database-names, in model SQL
     ("literal database in config", "models/observation.sql",
      "{{ config(database='RAW_DB') }}\nselect 1 as x", "config database='RAW_DB'"),
@@ -96,6 +104,8 @@ CASES = [
      "names a database or warehouse"),
     ("config spread over lines", "models/observation.sql",
      "{{\n  config(\n    alias='x',\n    database = 'RAW_DB'\n  )\n}}\nselect 1 as x", "names a database"),
+    ("escaped quote does not hide a later argument", "models/observation.sql",
+     "{{ config(alias='it\\'s', database='RAW_DB') }}\nselect 1 as x", "names a database"),
     ("var in config passes", "models/observation.sql",
      "{{ config(database=var('raw_database')) }}\nselect 1 as x", None),
     ("macro returning a var passes", "models/observation.sql",
@@ -128,10 +138,18 @@ CASES = [
      "models/observation.yml:5"),
     ("compact list in model YAML", "models/observation.yml",
      "models:\n- name: observation\n  config:\n    snowflake_warehouse: WH\n", "names a database"),
+    ("literal target_database in dbt_project.yml", "dbt_project.yml",
+     PROJECT_YML + "snapshots:\n  p:\n    +target_database: RAW_SNAP\n", "target_database"),
+    ("literal database in a seed properties file", "seeds/props.yml",
+     "seeds:\n  - name: s\n    config:\n      database: RAW_PROD\n", "seeds/props.yml:4"),
+    ("literal target_database in a snapshot", "snapshots/s.sql",
+     "{% snapshot s %}{{ config(target_database='RAW_SNAP', unique_key='id') }}"
+     "select 1 as id{% endsnapshot %}", "snapshots/s.sql: config target_database"),
     ("source database is not a model config", "models/sources.yml",
      "version: 2\nsources:\n  - name: raw\n    database: RAW_DB\n", None),
 
     # env-example
+    ("env.example with a byte order mark", "env.example", "\ufeffLDS_PATH=\n", None),
     ("missing env.example", "env.example", None, "env.example: missing"),
     ("env var not listed", "env.example", "# nothing\n", "does not list LDS_PATH, used in profiles.yml"),
     ("env var in a model not listed", "models/observation.sql",
@@ -191,6 +209,42 @@ class CheckDbtProjectTests(unittest.TestCase):
             (root / "transform" / "m.sql").write_text(
                 "select '{{ target.type }}' as t", encoding="utf-8")
             self.assertIn("transform/m.sql", " ".join(check_dbt_project.check([root])))
+
+    def test_block_list_model_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src" / "m").mkdir(parents=True)
+            (root / "dbt_project.yml").write_text(
+                "name: p\nmodel-paths:\n  - src/m  # models\n", encoding="utf-8")
+            (root / "env.example").write_text("", encoding="utf-8")
+            (root / "src" / "m" / "x.sql").write_text(
+                "select '{{ target.type }}' as t", encoding="utf-8")
+            self.assertIn("src/m/x.sql", " ".join(check_dbt_project.check([root])))
+
+    def test_missing_model_path_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "dbt_project.yml").write_text(
+                "name: p\nmodel-paths: ['nowhere']\n", encoding="utf-8")
+            (root / "env.example").write_text("", encoding="utf-8")
+            self.assertIn("model path nowhere does not exist",
+                          " ".join(check_dbt_project.check([root])))
+
+    def test_nested_project_is_checked_apart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path, text in GOOD.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text, encoding="utf-8")
+            nested = root / "integration_tests"
+            (nested / "models").mkdir(parents=True)
+            (nested / "dbt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
+            (nested / "models" / "i.sql").write_text(
+                "select '{{ env_var(\"IT_ONLY\") }}' as x", encoding="utf-8")
+            errors = check_dbt_project.check([root])
+            self.assertEqual(errors, ["integration_tests/env.example: missing; list the "
+                                      "project's environment variables in it, names only "
+                                      "(env-example)"])
 
     def test_synthetic_fixture_passes(self):
         self.assertEqual(check_dbt_project.check([REPO / "tests/fixtures/dbt_project"]), [])

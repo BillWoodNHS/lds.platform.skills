@@ -1,9 +1,11 @@
 """Check a dbt project against the rules in standards/dbt.md that a script can check.
 
 - engine-neutral-models: a model does not branch on the target engine (`target.type`,
-  `target.name`, `adapter.type()`) unless it carries a valid `lds-exception` comment.
-- no-database-names: model configs, in model files and in the `models:`, `seeds:` and
-  `snapshots:` blocks of YAML files, do not set `database` or `snowflake_warehouse` to a
+  `target.name`, `adapter.type()`) in its Jinja unless it carries a valid `lds-exception`
+  comment. Jinja inside SQL `--` comments counts, because dbt still renders it.
+- no-database-names: `config()` calls in model and snapshot files, and the `models:`, `seeds:`
+  and `snapshots:` blocks of dbt_project.yml and of YAML files under the model, seed and
+  snapshot paths, do not set `database`, `target_database` or `snowflake_warehouse` to a
   string literal, or to anything that branches on the target.
 - env-example: the project has an `env.example` next to `dbt_project.yml`, holding names and
   comments only, and listing every `env_var('NAME')` the project uses.
@@ -11,7 +13,8 @@
 These are line and pattern checks, not a dbt or YAML parser, so they can be fooled on purpose.
 They are meant to catch the usual mistakes; review catches the rest.
 
-An exception to engine-neutral-models is one comment in the model file, in SQL or Jinja form:
+An exception to engine-neutral-models is one comment in the model file, in SQL or Jinja form,
+opening on the same line as `lds-exception:`:
 
     -- lds-exception: engine-neutral-models #123 Snowflake-only function until the macro lands
     {# lds-exception: engine-neutral-models BillWoodNHS/lds.datapoints#45 reason #}
@@ -21,7 +24,8 @@ The rule ID, an issue reference (`#123` or `owner/repo#123`) and a reason are al
 Standard-library Python only, so it runs in CI and on Windows laptops alike. Copy it into a
 consuming repo as it is; it reads nothing from this repo.
 Usage: python check_dbt_project.py [path ...]
-Each path is a dbt project or a folder holding dbt projects (found by `dbt_project.yml`);
+Each path is a dbt project or a folder holding dbt projects (found by `dbt_project.yml`;
+a nested project, such as `integration_tests/`, is checked as a project of its own);
 the default is the current folder. Exit code 0 when every check passes, 1 otherwise.
 """
 
@@ -47,21 +51,32 @@ EXCEPTION_MENTION = re.compile(r"lds-exception", re.IGNORECASE)
 EXCEPTION = re.compile(
     r"(?:--|\{#-?)\s*lds-exception:[ \t]+(?P<rule>[a-z0-9-]+)[ \t]+"
     r"(?P<issue>(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*)[ \t]+(?P<reason>.*?)\s*(?:-?#\})?\s*$")
-CONFIG_KEYS = {"database", "snowflake_warehouse"}
+CONFIG_KEYS = {"database", "target_database", "snowflake_warehouse"}
 CONFIG_CALL = re.compile(r"\bconfig\s*\(")
 YAML_BLOCKS = {"models", "seeds", "snapshots"}
-YAML_KEY = re.compile(r"^\s*(?:-\s+)?\+?(database|snowflake_warehouse)\s*:\s*(.*?)\s*$")
+YAML_KEY = re.compile(
+    r"^\s*(?:-\s+)?\+?(database|target_database|snowflake_warehouse)\s*:\s*(.*?)\s*$")
 TOP_LEVEL_KEY = re.compile(r"^([A-Za-z0-9_-]+)\s*:")
 QUOTED = re.compile(r"""^(['"]).*\1$""", re.DOTALL)
 ENV_VAR = re.compile(r"""\benv_var\s*\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]""")
 ENV_NAME = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=?$")
-MODEL_PATHS = re.compile(r"^model-paths\s*:\s*\[([^\]]*)\]", re.MULTILINE)
+JINJA_BLOCK = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.DOTALL)
 
 
 def without_comments(sql: str) -> str:
-    """Drop Jinja `{# #}` and SQL `--` comments, so text in them is not read as code."""
-    sql = re.sub(r"\{#.*?#\}", "", sql, flags=re.DOTALL)
-    return re.sub(r"--[^\n]*", "", sql)
+    """Drop Jinja `{# #}` comments, so text in them is not read as code. SQL `--` comments
+    stay: dbt still renders the Jinja in them."""
+    return re.sub(r"\{#.*?#\}", "", sql, flags=re.DOTALL)
+
+
+def engine_branch(code: str):
+    """The first engine branch inside a Jinja `{{ }}` or `{% %}` block. Plain SQL is not
+    searched, so a table aliased `target` (`target.name`) is not read as branching."""
+    for block in JINJA_BLOCK.finditer(code):
+        match = ENGINE_BRANCH.search(block.group(0))
+        if match:
+            return match
+    return None
 
 
 def check_exceptions(rel: str, text: str) -> tuple[list[str], set[str]]:
@@ -90,6 +105,8 @@ def config_args(sql: str) -> list[tuple[str, str]]:
         while i < len(sql) and depth:
             char = sql[i]
             if quote:
+                if char == "\\":
+                    i += 1
                 quote = None if char == quote else quote
             elif char in "'\"":
                 quote = char
@@ -114,21 +131,26 @@ def names_a_database(value: str) -> bool:
     return bool(QUOTED.match(value) or ENGINE_BRANCH.search(value))
 
 
+def check_config_sql(rel: str, code: str) -> list[str]:
+    errors = []
+    for key, value in config_args(code):
+        if key in CONFIG_KEYS and names_a_database(value):
+            errors.append(f"{rel}: config {key}={value} names a database or warehouse; use a "
+                          "var (no-database-names)")
+    return errors
+
+
 def check_model_sql(rel: str, text: str) -> list[str]:
     errors, excepted = check_exceptions(rel, text)
     code = without_comments(text)
-    branches = ENGINE_BRANCH.search(code)
+    branches = engine_branch(code)
     if branches and "engine-neutral-models" not in excepted:
         errors.append(f"{rel}: engine-specific SQL ('{branches.group(0)}') belongs in a macro "
                       "(engine-neutral-models), or the model needs an lds-exception comment")
     if not branches and "engine-neutral-models" in excepted:
         errors.append(f"{rel}: lds-exception for engine-neutral-models, but the model has no "
                       "engine-specific SQL; remove the comment")
-    for key, value in config_args(code):
-        if key in CONFIG_KEYS and names_a_database(value):
-            errors.append(f"{rel}: config {key}={value} names a database or warehouse; use a "
-                          "var (no-database-names)")
-    return errors
+    return errors + check_config_sql(rel, code)
 
 
 def check_yaml(rel: str, text: str) -> list[str]:
@@ -159,10 +181,12 @@ def check_yaml(rel: str, text: str) -> list[str]:
 def check_env_example(project: Path, rel_project: str, used: dict[str, str]) -> list[str]:
     rel = f"{rel_project}/{ENV_EXAMPLE}" if rel_project != "." else ENV_EXAMPLE
     try:
-        text = (project / ENV_EXAMPLE).read_text(encoding="utf-8")
-    except OSError:
+        text = (project / ENV_EXAMPLE).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
         return [f"{rel}: missing; list the project's environment variables in it, names only "
                 "(env-example)"]
+    except (OSError, ValueError) as exc:
+        return [f"{rel}: cannot read: {exc}"]
     errors, listed = [], set()
     for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
@@ -179,17 +203,35 @@ def check_env_example(project: Path, rel_project: str, used: dict[str, str]) -> 
     return errors
 
 
-def model_paths(project_yml: str) -> list[str]:
-    match = MODEL_PATHS.search(project_yml)
-    if not match:
-        return ["models"]
-    return [p.strip().strip("'\"") for p in match.group(1).split(",") if p.strip()]
+def project_paths(project_yml: str, key: str) -> list[str]:
+    """The folders a `*-paths` key of dbt_project.yml lists, in flow (`[a, b]`) or block
+    (`- a`) form, or dbt's default folder when the key is absent."""
+    lines = project_yml.splitlines()
+    for number, line in enumerate(lines):
+        match = re.match(r"""^['"]?%s['"]?\s*:\s*(.*?)\s*(?:#.*)?$""" % re.escape(key), line)
+        if not match:
+            continue
+        value = match.group(1)
+        if value.startswith("["):
+            items = value.strip("[]").split(",")
+        else:
+            items = []
+            for item in lines[number + 1:]:
+                entry = re.match(r"^\s*-\s*(.*?)\s*(?:#.*)?$", item)
+                if entry:
+                    items.append(entry.group(1))
+                elif item.strip() and not item.lstrip().startswith("#"):
+                    break
+        return [p.strip().strip("'\"") for p in items if p.strip()]
+    return [key.split("-")[0] + "s"]
 
 
 def project_files(project: Path):
-    """Every file in the project worth reading, skipping build output, packages and hidden folders."""
+    """Every file in the project worth reading, skipping build output, packages, hidden
+    folders and nested dbt projects (such as `integration_tests/`), which are checked apart."""
     for folder, dirs, files in os.walk(project):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                         and not (Path(folder) / d / "dbt_project.yml").is_file())
         for name in sorted(files):
             path = Path(folder) / name
             if path.suffix in SCANNED:
@@ -200,29 +242,39 @@ def check_project(project: Path, root: Path) -> list[str]:
     def rel(path: Path) -> str:
         return path.relative_to(root).as_posix() if path != root else "."
 
-    project_yml = (project / "dbt_project.yml").read_text(encoding="utf-8")
-    models = [(project / p).resolve() for p in model_paths(project_yml)]
+    try:
+        project_yml = (project / "dbt_project.yml").read_text(encoding="utf-8-sig")
+    except (OSError, ValueError) as exc:
+        return [f"{rel(project / 'dbt_project.yml')}: cannot read: {exc}"]
+    paths = {key: [(project / p).resolve() for p in project_paths(project_yml, key)]
+             for key in ("model-paths", "seed-paths", "snapshot-paths")}
     errors, used = [], {}
+    for folder in paths["model-paths"]:
+        if not folder.is_dir():
+            errors.append(f"{rel(project)}: model path {folder.name} does not exist, so no "
+                          "model was checked")
     for path in project_files(project):
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8-sig")
         except (OSError, ValueError) as exc:
             errors.append(f"{rel(path)}: cannot read: {exc}")
             continue
         for name in ENV_VAR.findall(text):
             used.setdefault(name, rel(path))
-        in_models = any(path.resolve().is_relative_to(m) for m in models)
-        if path.suffix == ".sql" and in_models:
+        under = {key: any(path.resolve().is_relative_to(f) for f in folders)
+                 for key, folders in paths.items()}
+        if path.suffix == ".sql" and under["model-paths"]:
             errors.extend(check_model_sql(rel(path), text))
-        elif path.suffix in {".yml", ".yaml"} and (in_models or path.name == "dbt_project.yml"):
+        elif path.suffix == ".sql" and under["snapshot-paths"]:
+            errors.extend(check_config_sql(rel(path), without_comments(text)))
+        elif path.suffix in {".yml", ".yaml"} and (any(under.values())
+                                                   or path.name == "dbt_project.yml"):
             errors.extend(check_yaml(rel(path), text))
     return errors + check_env_example(project, rel(project), used)
 
 
 def find_projects(path: Path) -> list[Path]:
-    """The dbt project at `path`, or else every one below it."""
-    if (path / "dbt_project.yml").is_file():
-        return [path]
+    """The dbt project at `path`, if any, and every one below it."""
     projects = []
     for folder, dirs, files in os.walk(path):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
