@@ -61,7 +61,11 @@ CLAUDE_TEMPLATE = "CLAUDE.md"
 PLACEHOLDERS = {"LDS_TAG", "LDS_VARIANT"}
 PLACEHOLDER = re.compile(r"\{\{([^{}]*)\}\}")
 REPO_URL = "https://github.com/BillWoodNHS/lds.platform.skills"
-REPO_LINK = re.compile(re.escape(REPO_URL) + r"[^)\s>]*")
+# Any URL that names this repo, in any capitals or form (http, www, raw.githubusercontent.com),
+# so a link that is not exactly REPO_URL/blob/{{LDS_TAG}}/... is caught rather than missed.
+REPO_LINK = re.compile(r"https?://[^)\s>]*lds\.platform\.skills\b[^)\s>]*", re.IGNORECASE)
+# A Markdown link target: a relative one would break once the template is in another repo.
+LINK_TARGET = re.compile(r"\]\(\s*<?([^)\s>]*)")
 PINNED_LINK = re.compile(re.escape(REPO_URL)
                          + r"/(?:blob|tree)/\{\{LDS_TAG\}\}(?:/([^)#\s]*))?(?:#([^)\s]*))?")
 
@@ -347,7 +351,8 @@ def check_template_link(rel: str, link: str, root: Path) -> str | None:
         return f"{rel}: link '{link}' must be pinned as {REPO_URL}/blob/{{{{LDS_TAG}}}}/<path>"
     path, anchor = match.group(1) or "", match.group(2)
     pattern = path.replace("{{LDS_VARIANT}}", "*")
-    if PLACEHOLDER.search(pattern) or ".." in Path(pattern).parts:
+    if (PLACEHOLDER.search(pattern) or re.search(r"[*?\[\]]", path.replace("{{LDS_VARIANT}}", ""))
+            or pattern.startswith("/") or ".." in Path(pattern).parts):
         return f"{rel}: link '{link}' has a path that cannot be checked"
     targets = sorted(root.glob(pattern)) if pattern else [root]
     if not targets:
@@ -383,6 +388,12 @@ def check_templates(root: Path) -> list[str]:
         rest = PLACEHOLDER.sub("", text)
         if "{{" in rest or "}}" in rest:
             errors.append(f"{rel}: has an unclosed '{{{{' or a stray '}}}}'")
+        for bare in sorted(p for p in PLACEHOLDERS if p in rest):
+            errors.append(f"{rel}: '{bare}' must be written '{{{{{bare}}}}}' to be filled in")
+        for target in LINK_TARGET.findall(without_code(text)):
+            if not re.match(r"https?://", target):
+                errors.append(f"{rel}: link '{target}' must be a full https:// URL; a relative link "
+                              f"breaks in a consuming repo")
         links = REPO_LINK.findall(text)
         errors.extend(problem for link in links if (problem := check_template_link(rel, link, root)))
         if name == AGENTS_TEMPLATE:

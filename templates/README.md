@@ -20,4 +20,4 @@ The repo's own notes (commands, folders, how it meets the standards) go outside 
 
 A repo with no variant drops the line that holds `{{LDS_VARIANT}}`. The comments `lds.platform.skills {{LDS_TAG}}: begin` and `lds.platform.skills: end` mark each section, so an update can replace it whole.
 
-CI (`scripts/check_repo.py`) fails if a template uses any other placeholder, links into this repo without pinning `{{LDS_TAG}}`, links to a file or heading that does not exist, leaves out a link to a safety rule, or if `CLAUDE.md` does not start with `@AGENTS.md`.
+CI (`scripts/check_repo.py`) fails if a template uses any other placeholder or writes one without its braces, has a relative link (it would break in the consuming repo), links into this repo without pinning `{{LDS_TAG}}`, links to a file or heading that does not exist, leaves out a link to a safety rule, or if `CLAUDE.md` does not start with `@AGENTS.md`.
