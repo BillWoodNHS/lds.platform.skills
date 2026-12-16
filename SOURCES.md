@@ -63,7 +63,7 @@ Changes, all 2026-12-16:
 - Step 1 reads the standards the repo's `AGENTS.md` links to (the LDS dbt standards and the repo's variant, pinned to a tag) and follows them without repeating them. "Domain glossary" and "ADRs" became the repo's own vocabulary and decision records.
 - Step 2 names the dbt test seam: synthetic input and expected output with a test comparing them (standards rule `test-first`).
 - Step 3 requires British English, synthetic examples only (rule `synthetic-data`), and placeholders instead of guessed values (rule `no-invented-values`).
-- Template: added an Open Questions section (each undecided value, its placeholder, who decides it); replaced the mobile-banking user-story example with a synthetic data-analyst one; condensed the Implementation Decisions list (dropped "API contracts", added columns and contracts) and the prototype exception; reworded Testing Decisions for models as well as modules; British spellings ("synthesise", "behaviour"). Shortened throughout to stay under the 500-word limit.
+- Template: added an Open Questions section (each undecided value, its placeholder, who decides it); replaced the mobile-banking user-story example with a synthetic data-analyst one; condensed the Implementation Decisions list (dropped "API contracts" and "Specific interactions", added columns and contracts) and the prototype exception; reworded Testing Decisions for models as well as modules, and to name the seam each is tested at; British spellings ("synthesise", "behaviour"). Shortened throughout to stay under the 500-word limit.
 - `agents/openai.yaml`: unchanged.
 - Added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
 
