@@ -50,6 +50,8 @@ What the rule asks, in a sentence or two.
 - `Enforced by` lists one or more enforcers, separated by `;`: `hook` (a file in `guardrails/hooks/` that a hook in `guardrails/settings.template.json` runs), `CI` (a workflow file in `.github/workflows/` or `guardrails/workflows/`, and a job in it), `deny` (a rule in `guardrails/settings.template.json`'s `permissions.deny`), or `review` where nothing automatic covers the rule. CI fails if a named hook, workflow, job or deny rule does not exist.
 - `Sources` names the LDS repos the rule comes from, separated by commas.
 - `Safety: yes` marks a rule that keeps real data and accounts out of reach. The safety rules are listed in `SAFETY_RULES` in `scripts/check_repo.py`: change that list and the tags together.
+- Advice that nothing enforces goes under the `## Guidance` chapter at the end, in the same `### id: Title` form but with no `Enforced by` or `Safety` line. It is not a rule: variants cannot extend it, and it is not listed in `PRD_RULES`.
+- Where a rule can be checked on a dbt project by a script, add the check to `scripts/check_dbt_project.py` (stdlib Python, one file, so consuming repos can copy it) with table-driven tests in `tests/test_check_dbt_project.py`, and name the CI job `dbt-standards` as an enforcer. Consuming repos keep `review` as well until they run the script in CI (#43).
 
 ## Adding a standards variant
 

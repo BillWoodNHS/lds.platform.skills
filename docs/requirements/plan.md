@@ -12,6 +12,7 @@ Small, independently reviewable tasks, ordered by dependency. Each is one PR on 
 | 6 | Settings template, sandbox and gitleaks | 4, 5 |
 | 7 | Dogfood: this repo under its own guardrails | 6 |
 | 8 | `standards/dbt.md` | 2 |
+| 8b | More dbt standards: engine-neutral models, no database names, `env.example`, ANSI guidance | 8 |
 | 9 | `lds.core.engine` standards variant | 8 |
 | 10 | `AGENTS.md` and `CLAUDE.md` templates | 8 |
 | 11 | `to-spec` (adapted) | 2 |
@@ -65,6 +66,11 @@ Apply the template to this repo's `.claude/settings.json` and pre-commit; add th
 
 The shared rules in PRD 5.7, each with what enforces it (a hook, a CI check, or "review" where nothing can yet). Cites the LDS repos where each rule comes from.
 **Test:** reviewed against the five existing `CLAUDE.md` files (`CLAUDE.md` at the root of `BillWoodNHS/lds.core.engine`, `BillWoodNHS/lds.data-ingestion`, `BillWoodNHS/lds.transform.conformed`, `BillWoodNHS/lds.datapoints` and `NHSISL/LondonDataService.reference`); nothing contradicts them except where the PRD is deliberately stricter, recorded in the PR. CI (`scripts/check_repo.py`, the `repo` job) fails if a PRD 5.7 rule is missing, a rule names no enforcer or source, or a named hook, workflow job or deny rule does not exist (#40).
+
+## 8b. More dbt standards
+
+Added 2026-12-16 (#46), to land before task 13. Four rules in `standards/dbt.md`: engine-specific SQL in macros (exceptions only by an `lds-exception` comment pointing to an issue), no database or warehouse names in model configs, a committed `env.example`, and single-column macros returning an expression without an alias; and a `## Guidance` chapter preferring standard ANSI SQL. `scripts/check_dbt_project.py` (stdlib Python) checks the first three on a dbt project; this repo's CI runs it on the synthetic fixture, and its rollout to consuming repos is tracked on #43. `scripts/check_repo.py` accepts the guidance chapter.
+**Test:** table-driven tests of the script and of the guidance check; the fixture, now with a dispatched macro, a var for its database and an `env.example`, still builds on DuckDB; the lds.core.engine variant and the templates still pass `check_repo.py`.
 
 ## 9. `lds.core.engine` variant
 

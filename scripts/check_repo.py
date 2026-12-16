@@ -32,7 +32,14 @@ PRD_RULES = {
     "sqlfluff": "sqlfluff runs where configured",
     "generated-files": "never hand-edit generated files",
     "no-usage-stats": "dbt anonymous usage statistics off",
+    "engine-neutral-models": "engine-specific SQL in macros, exceptions by lds-exception comment",
+    "no-database-names": "no database or warehouse names in model configs",
+    "env-example": "a committed env.example lists required environment variables",
+    "macro-expressions": "single-column macros return an expression without an alias",
 }
+# The `## Guidance` chapter of standards/dbt.md: advice, not rules. Its `###` items name no
+# enforcer and are not rules, so a variant cannot extend them.
+GUIDANCE = re.compile(r"^## Guidance[ \t]*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 SOURCE_REPOS = {
     "lds.core.engine", "lds.data-ingestion", "lds.transform.conformed",
     "lds.datapoints", "lds.reference",
@@ -230,9 +237,31 @@ def check_rule_fields(rel: str, rule: str, section: str, root: Path,
     return errors
 
 
+def check_guidance(rel: str, text: str, rules: set[str]) -> list[str]:
+    """Each guidance item is a `### id: Title` heading with no enforcer or safety tag, and an ID
+    that no rule uses."""
+    errors = []
+    seen = set()
+    for heading, section in rule_sections(text):
+        match = RULE_HEADING.fullmatch(heading)
+        if not match:
+            errors.append(f"{rel}: guidance heading '{heading.strip()}' is not in the form "
+                          "'### guidance-id: Guidance'")
+            continue
+        item = match.group(1)
+        if item in rules or item in seen:
+            errors.append(f"{rel}: '{item}' appears more than once")
+        seen.add(item)
+        if field(section, "Enforced by") or field(section, "Safety"):
+            errors.append(f"{rel}: guidance '{item}' names an enforcer or safety tag; a rule with "
+                          "an enforcer goes under '## Rules'")
+    return errors
+
+
 def check_standards(root: Path, deny: set[str], hooks: list[str]) -> tuple[list[str], set[str]]:
     """Every PRD 5.7 rule is in standards/dbt.md, with a source and enforcers that exist, and
-    exactly the rules in SAFETY_RULES are tagged as safety rules. Also returns the rule IDs."""
+    exactly the rules in SAFETY_RULES are tagged as safety rules. Also returns the rule IDs.
+    The `## Guidance` chapter holds advice with no enforcer, checked separately."""
     rel = STANDARDS.as_posix()
     try:
         text = (root / STANDARDS).read_text(encoding="utf-8")
@@ -241,7 +270,9 @@ def check_standards(root: Path, deny: set[str], hooks: list[str]) -> tuple[list[
     errors = []
     seen = set()
     tagged = set()
-    for heading, section in rule_sections(text):
+    prose = without_code(text)
+    guidance = "".join(m.group(1) for m in GUIDANCE.finditer(prose))
+    for heading, section in rule_sections(GUIDANCE.sub("", prose)):
         match = RULE_HEADING.fullmatch(heading)
         if not match:
             errors.append(f"{rel}: heading '{heading.strip()}' is not in the form '### rule-id: Rule'")
@@ -264,6 +295,7 @@ def check_standards(root: Path, deny: set[str], hooks: list[str]) -> tuple[list[
     for rule in sorted(tagged - SAFETY_RULES):
         errors.append(f"{rel}: rule '{rule}' is tagged '**Safety:** yes' but is not in "
                       "SAFETY_RULES in scripts/check_repo.py; change both together")
+    errors.extend(check_guidance(rel, guidance, seen))
     return errors, seen
 
 

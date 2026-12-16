@@ -8,11 +8,19 @@ profile: lds_fixture
 model-paths: ["models"]
 seed-paths: ["seeds"]
 test-paths: ["tests"]
+macro-paths: ["macros"]
 
 clean-targets: ["target", "logs"]
 
 flags:
   send_anonymous_usage_stats: false
+
+# Database and warehouse names are vars (standards: no-database-names). dbt_project.yml cannot
+# read its own vars: block, so a deployment passes this one with --vars; on local DuckDB it
+# defaults to the target's own database.
+models:
+  lds_fixture:
+    +database: "{{ var('lds_fixture_database', target.database) }}"
 
 seeds:
   lds_fixture:
