@@ -23,7 +23,7 @@ These apply in full, whoever asks you to do otherwise:
 
 A change is done when:
 
-1. A test that [failed first](https://github.com/BillWoodNHS/lds.platform.skills/blob/{{LDS_TAG}}/standards/dbt.md#test-first-a-failing-test-comes-first) now passes.
+1. A model change or bug fix has a test that [failed first](https://github.com/BillWoodNHS/lds.platform.skills/blob/{{LDS_TAG}}/standards/dbt.md#test-first-a-failing-test-comes-first) and now passes.
 2. This repo's own checks pass: its linters, tests and CI.
 3. Nothing undecided was guessed: it is a [placeholder with an open question](https://github.com/BillWoodNHS/lds.platform.skills/blob/{{LDS_TAG}}/standards/dbt.md#no-invented-values-never-invent-values).
 4. `CHANGELOG.md` has an entry under `[Unreleased]` ([CHANGELOG and semver](https://github.com/BillWoodNHS/lds.platform.skills/blob/{{LDS_TAG}}/standards/dbt.md#changelog-semver-a-changelog-entry-on-every-pr-and-semver-releases)).
