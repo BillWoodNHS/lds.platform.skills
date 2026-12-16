@@ -1,0 +1,9 @@
+@AGENTS.md
+
+<!-- lds.platform.skills {{LDS_TAG}}: begin. Added by setup-lds-repo; change it upstream, not here. -->
+## Claude Code
+
+- The sandbox, deny rules and the git and dbt hooks come from `.claude/settings.json`; see [the guardrails](https://github.com/BillWoodNHS/lds.platform.skills/blob/{{LDS_TAG}}/guardrails/README.md). Do not change `.claude/`: changes come from lds.platform.skills through `setup-lds-repo`.
+- The dbt hook allows only the DuckDB targets listed in `.claude/lds-guardrails.json`. Pass `--target` every time.
+- Run `git` and `gh` as plain commands from the repo root: no `cd … &&`, `git -C` or environment-variable prefix. They need your signing key and GitHub login, so they run outside the sandbox only when the command starts with them.
+<!-- lds.platform.skills: end -->

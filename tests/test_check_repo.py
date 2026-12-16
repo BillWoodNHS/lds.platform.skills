@@ -419,5 +419,80 @@ class SafetyTagTests(unittest.TestCase):
             self.assertIn("**Safety:** yes", section(text, rule))
 
 
+class TemplateTests(unittest.TestCase):
+    """templates/: each case changes a real template, and the check passes or names the problem."""
+
+    AGENTS = "templates/AGENTS.md"
+    CLAUDE = "templates/CLAUDE.md"
+    STANDARDS_LINK = "https://github.com/BillWoodNHS/lds.platform.skills/blob/{{LDS_TAG}}/standards/dbt.md"
+    CASES = [
+        # (name, template, old text, new text, expected error or None for a pass)
+        ("real templates pass", AGENTS, "", "", None),
+        ("unknown placeholder", AGENTS, "{{LDS_VARIANT}} variant", "{{LDS_REPO}} variant",
+         "unknown placeholder '{{LDS_REPO}}'"),
+        ("misspelt placeholder", CLAUDE, "{{LDS_TAG}}/guardrails", "{{LDS_TAG }}/guardrails",
+         "unknown placeholder '{{LDS_TAG }}'"),
+        ("unclosed placeholder", AGENTS, "{{LDS_TAG}}: begin", "{{LDS_TAG: begin",
+         "has an unclosed '{{'"),
+        ("link not pinned to the tag", AGENTS, "blob/{{LDS_TAG}}/standards/dbt.md)",
+         "blob/main/standards/dbt.md)", "must be pinned"),
+        ("link to a missing file", CLAUDE, "guardrails/README.md", "guardrails/READ_ME.md",
+         "points to 'guardrails/READ_ME.md', which is not in this repo"),
+        ("link to a missing heading", AGENTS, "#test-first-a-failing-test-comes-first",
+         "#test-first-tests-first", "'#test-first-tests-first' is not a heading in standards/dbt.md"),
+        ("variant link that matches no variant", AGENTS, "variants/{{LDS_VARIANT}}.md",
+         "variant/{{LDS_VARIANT}}.md", "which is not in this repo"),
+        ("safety rule not linked", AGENTS,
+         STANDARDS_LINK + "#no-usage-stats-dbt-sends-no-usage-statistics)", STANDARDS_LINK + ")",
+         "must link to safety rule 'no-usage-stats'"),
+        ("CLAUDE.md that does not import AGENTS.md", CLAUDE, "@AGENTS.md", "See AGENTS.md.",
+         "must start with '@AGENTS.md'"),
+    ]
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tree = RepoTree(Path(self._tmp.name))
+        for rel in (self.AGENTS, self.CLAUDE, "guardrails/README.md",
+                    "standards/variants/lds.core.engine.md"):
+            self.tree.write(rel, (REPO / rel).read_text(encoding="utf-8"))
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_cases(self):
+        for name, rel, old, new, expected in self.CASES:
+            with self.subTest(name):
+                text = (REPO / rel).read_text(encoding="utf-8")
+                self.assertIn(old, text, "the case must change something")
+                self.tree.write(self.AGENTS, (REPO / self.AGENTS).read_text(encoding="utf-8"))
+                self.tree.write(self.CLAUDE, (REPO / self.CLAUDE).read_text(encoding="utf-8"))
+                self.tree.write(rel, text.replace(old, new, 1) if old else text)
+                errors = " ".join(check_repo.check(self.tree.root))
+                if expected is None:
+                    self.assertEqual(errors, "")
+                else:
+                    self.assertIn(expected, errors)
+
+    def test_variant_link_needs_a_variant(self):
+        (self.tree.root / "standards/variants/lds.core.engine.md").unlink()
+        self.assertIn("which is not in this repo", " ".join(check_repo.check(self.tree.root)))
+
+    def test_missing_template_fails(self):
+        (self.tree.root / self.CLAUDE).unlink()
+        self.assertIn("templates/CLAUDE.md: cannot read", " ".join(check_repo.check(self.tree.root)))
+
+    def test_heading_anchors_follow_github(self):
+        self.assertEqual(check_repo.heading_anchors(
+            "### yes-no-names: Yes/no columns are named `is_` or `has_`\n"),
+            {"yes-no-names-yesno-columns-are-named-is_-or-has_"})
+
+    def test_rendered_templates_have_no_placeholders_left(self):
+        for rel in (self.AGENTS, self.CLAUDE):
+            text = (REPO / rel).read_text(encoding="utf-8")
+            rendered = text.replace("{{LDS_TAG}}", "v0.1.0").replace("{{LDS_VARIANT}}", "lds.core.engine")
+            self.assertNotIn("{{", rendered)
+            self.assertNotIn("}}", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()
