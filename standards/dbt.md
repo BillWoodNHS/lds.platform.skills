@@ -107,21 +107,21 @@ A model may keep engine-specific SQL only with an exception comment that points 
 -- lds-exception: engine-neutral-models #123 Snowflake-only function until the macro lands
 ```
 
-The comment can also be Jinja (`{# lds-exception: ... #}`). It needs the rule ID, an issue (`#123` in the same repo, or `owner/repo#123`) and a reason, in that order. Search for `lds-exception` to find every one. A comment in any other form, or one in a model with no engine-specific SQL, fails the check.
+The comment can also be Jinja (`{# lds-exception: ... #}`), and opens on the same line as `lds-exception:`. It needs the rule ID, an issue (`#123` in the same repo, or `owner/repo#123`) and a reason, in that order. Search for `lds-exception` to find every one. A comment in any other form, or one in a model with no engine-specific SQL, fails the check.
 
 **Enforced by:** CI `.github/workflows/checks.yml` job `dbt-standards`; review
 **Sources:** lds.datapoints, lds.transform.conformed, lds.core.engine
 
-The CI job runs [`scripts/check_dbt_project.py`](../scripts/check_dbt_project.py) on this repo's synthetic fixture. Consuming repos rely on review until they run the same script in CI ([#43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43)). The script reads model files under `model-paths` only; macros may branch on the target.
+The CI job runs [`scripts/check_dbt_project.py`](../scripts/check_dbt_project.py) on this repo's synthetic fixture. Consuming repos rely on review until they run the same script in CI ([#43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43)). The script reads the Jinja in model files under `model-paths` only, including Jinja inside SQL `--` comments, which dbt still renders; macros may branch on the target.
 
 ### no-database-names: No database or warehouse names in model configs
 
-Model configs do not name a target database or warehouse (`database`, `snowflake_warehouse`), either as a literal or through a conditional on the target. They use a variable, or a macro that reads one, so each name is written in one place: the `vars:` block in `dbt_project.yml`, or the repo's environment files (for example `environments/<env>.yml` in lds.core.engine). dbt does not load a separate vars file by itself: a repo that keeps one passes it with `--vars` and says how in its `CLAUDE.md`. `dbt_project.yml` cannot read its own `vars:` block, so a config set there gives its default in the call: `+database: "{{ var('raw_database', target.database) }}"`.
+Model configs do not name a target database or warehouse (`database`, a snapshot's `target_database`, `snowflake_warehouse`), either as a literal or through a conditional on the target. They use a variable, or a macro that reads one, so each name is written in one place: the `vars:` block in `dbt_project.yml`, or the repo's environment files (for example `environments/<env>.yml` in lds.core.engine). dbt does not load a separate vars file by itself: a repo that keeps one passes it with `--vars` and says how in its `CLAUDE.md`. `dbt_project.yml` cannot read its own `vars:` block, so a config set there gives its default in the call: `+database: "{{ var('raw_database', target.database) }}"`.
 
 **Enforced by:** CI `.github/workflows/checks.yml` job `dbt-standards`; review
 **Sources:** lds.transform.conformed, lds.core.engine
 
-The script checks `config()` calls in models, and the `models:`, `seeds:` and `snapshots:` blocks of `dbt_project.yml` and model YAML files. Source definitions are not model configs and are not checked. As for the rule above, consuming repos rely on review until #43.
+The script checks `config()` calls in models and snapshots, and the `models:`, `seeds:` and `snapshots:` blocks of `dbt_project.yml` and of YAML files under the model, seed and snapshot paths. Source definitions are not model configs and are not checked. As for the rule above, consuming repos rely on review until #43.
 
 ### env-example: A committed `env.example` lists the environment variables
 
