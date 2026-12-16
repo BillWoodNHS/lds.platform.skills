@@ -2,7 +2,7 @@
 
 The rules that LDS dbt repos share, for people and agents alike. Each rule says what enforces it: a hook, a CI check, a deny rule in the settings template, or **review** where nothing can yet. Each cites the LDS repos it comes from. A repo's own `AGENTS.md` or `CLAUDE.md` holds detail that belongs to that repo only.
 
-Variants for a single repo may add to these rules, never relax them.
+Variants for a single repo, in [`variants/`](variants/), may add to these rules, never relax them. Rules marked **Safety: yes** keep real data and accounts out of reach, and a variant may not touch them at all: it does not extend, restate or name them.
 
 Many rules are enforced only by **review** in consuming repos, because those repos do not yet run CI for them. That is accepted for v0.1.0; [issue #43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43) tracks adding the CI. Where a rule names a CI job, it is a job in this repository or a workflow template that consuming repos copy.
 
@@ -28,6 +28,7 @@ When a value or rule is not decided (a threshold, a code list, a supplier column
 
 Seeds, fixtures, examples and documentation use made-up data only: no real or pseudonymised patient-level data, no data from a share, no credentials and no real account names. Account-specific names come from environment variables or environment files, never committed code.
 
+**Safety:** yes
 **Enforced by:** hook `guardrails/hooks/dbt_guard.py`; deny `Read(~/.snowflake/**)`; CI `guardrails/workflows/secrets-scan.yml` job `gitleaks`; CI `.github/workflows/secrets-scan.yml` job `gitleaks`; review
 **Sources:** lds.core.engine, lds.transform.conformed, lds.datapoints, lds.reference
 
@@ -37,6 +38,7 @@ The hook and deny rule keep agents away from real data, and gitleaks catches cre
 
 Build and test on a local DuckDB target with synthetic data. Agents do not run anything against a Snowflake account, in any environment, even when asked ([PRD 5.2](../docs/requirements/PRD.md#52-access-to-snowflake-and-patient-level-data)). Snowflake builds happen only in CI under a dedicated role.
 
+**Safety:** yes
 **Enforced by:** hook `guardrails/hooks/dbt_guard.py`; deny `Bash(snowsql *)`; deny `PowerShell(snowsql *)`; deny `Bash(snow *)`; deny `PowerShell(snow *)`
 **Sources:** lds.core.engine, lds.data-ingestion, lds.transform.conformed, lds.datapoints, lds.reference
 
@@ -91,5 +93,6 @@ flags:
 
 In CI, also set `DBT_SEND_ANONYMOUS_USAGE_STATS: "false"`.
 
+**Safety:** yes
 **Enforced by:** review
 **Sources:** lds.core.engine, lds.reference

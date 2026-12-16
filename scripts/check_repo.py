@@ -1,4 +1,4 @@
-"""Check the marketplace, plugins, skills and dbt standards in this repository.
+"""Check the marketplace, plugins, skills, dbt standards and standards variants in this repository.
 
 Standard-library Python only, so it runs in CI and on Windows laptops alike.
 Usage: python scripts/check_repo.py [repo_root]
@@ -37,7 +37,19 @@ SOURCE_REPOS = {
     "lds.core.engine", "lds.data-ingestion", "lds.transform.conformed",
     "lds.datapoints", "lds.reference",
 }
+# The safety rules in standards/dbt.md, each tagged `**Safety:** yes` there. A variant may not
+# extend, restate or name one. Change both together.
+SAFETY_RULES = {"synthetic-data", "local-duckdb", "no-usage-stats"}
+VARIANTS_DIR = Path("standards/variants")
+MAX_VARIANT_WORDS = 500
+BASE_LINK = re.compile(r"\]\(\.\./dbt\.md(?:#[^)\s]*)?\)")
+# Words that loosen a rule. A heuristic on top of the structural checks, not a proof: review still
+# reads every variant. An author who means something else rephrases.
+RELAXING = re.compile(
+    r"\b(does not apply|do not apply|doesn't apply|don't apply|need not|not required|optional"
+    r"|exempt\w*|except|waive\w*|overrid\w*|relax\w*)\b", re.IGNORECASE)
 RULE_HEADING = re.compile(r"### ([a-z0-9-]+): \S.*")
+VARIANT_HEADING = re.compile(r"### (?:(extends) )?([a-z0-9-]+): \S.*")
 HOOK = re.compile(r"hook `([^`]+)`")
 CI = re.compile(r"CI `([^`]+)` job `([^`]+)`")
 DENY = re.compile(r"deny `([^`]+)`")
@@ -154,14 +166,9 @@ def field(section: str, name: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def check_standards(root: Path) -> list[str]:
-    """Every PRD 5.7 rule is in standards/dbt.md, with a source and enforcers that exist."""
-    rel = STANDARDS.as_posix()
-    try:
-        text = (root / STANDARDS).read_text(encoding="utf-8")
-    except OSError as exc:
-        return [f"{rel}: cannot read: {exc}"]
-    errors = []
+def load_settings(root: Path) -> tuple[set[str], list[str], list[str]]:
+    """Return the settings template's deny rules and hook commands, and any problem reading them."""
+    errors: list[str] = []
     deny: set[str] = set()
     hooks: list[str] = []
     try:
@@ -174,16 +181,53 @@ def check_standards(root: Path) -> list[str]:
             hooks = hook_commands(settings)
         except (AttributeError, KeyError, TypeError) as exc:
             errors.append(f"{SETTINGS_TEMPLATE.as_posix()}: cannot read hooks: {exc!r}")
+    return deny, hooks, errors
 
-    # Each `###` heading starts a rule; it ends at the next heading of any level.
-    # Fenced code is dropped first, so a `# comment` in it is not a heading.
-    text = re.sub(r"^```.*?^```", "", text, flags=re.MULTILINE | re.DOTALL)
-    parts = re.split(r"^(#{1,6} .*)$", text, flags=re.MULTILINE)
+
+def without_code(text: str) -> str:
+    """Drop fenced code, so a `# comment` in it is not a heading and its words are not prose."""
+    return re.sub(r"^```.*?^```", "", text, flags=re.MULTILINE | re.DOTALL)
+
+
+def rule_sections(text: str) -> list[tuple[str, str]]:
+    """Return (heading, body) for each `###` heading; a body ends at the next heading of any level."""
+    parts = re.split(r"^(#{1,6} .*)$", without_code(text), flags=re.MULTILINE)
+    return [(heading.rstrip(), body) for heading, body in zip(parts[1::2], parts[2::2])
+            if heading.startswith("### ")]
+
+
+def check_rule_fields(rel: str, rule: str, section: str, root: Path,
+                      deny: set[str], hooks: list[str]) -> list[str]:
+    """A rule names at least one enforcer that exists and at least one known source repo."""
+    errors = []
+    enforced = [item.strip() for item in field(section, "Enforced by").split(";") if item.strip()]
+    if not enforced:
+        errors.append(f"{rel}: rule '{rule}' has no '**Enforced by:**' line naming an enforcer")
+    for item in enforced:
+        if problem := check_enforcer(item, root, deny, hooks):
+            errors.append(f"{rel}: rule '{rule}': {problem}")
+    sources = [s.strip() for s in field(section, "Sources").split(",") if s.strip()]
+    if not sources:
+        errors.append(f"{rel}: rule '{rule}' has no '**Sources:**' line citing an LDS repo")
+    for source in sources:
+        if source not in SOURCE_REPOS:
+            errors.append(f"{rel}: rule '{rule}': unknown source repo '{source}'")
+    return errors
+
+
+def check_standards(root: Path, deny: set[str], hooks: list[str]) -> tuple[list[str], set[str]]:
+    """Every PRD 5.7 rule is in standards/dbt.md, with a source and enforcers that exist, and
+    exactly the rules in SAFETY_RULES are tagged as safety rules. Also returns the rule IDs."""
+    rel = STANDARDS.as_posix()
+    try:
+        text = (root / STANDARDS).read_text(encoding="utf-8")
+    except OSError as exc:
+        return [f"{rel}: cannot read: {exc}"], set()
+    errors = []
     seen = set()
-    for heading, section in zip(parts[1::2], parts[2::2]):
-        if not heading.startswith("### "):
-            continue
-        match = RULE_HEADING.fullmatch(heading.rstrip())
+    tagged = set()
+    for heading, section in rule_sections(text):
+        match = RULE_HEADING.fullmatch(heading)
         if not match:
             errors.append(f"{rel}: heading '{heading.strip()}' is not in the form '### rule-id: Rule'")
             continue
@@ -191,26 +235,87 @@ def check_standards(root: Path) -> list[str]:
         if rule in seen:
             errors.append(f"{rel}: rule '{rule}' appears more than once")
         seen.add(rule)
-        enforced = [item.strip() for item in field(section, "Enforced by").split(";") if item.strip()]
-        if not enforced:
-            errors.append(f"{rel}: rule '{rule}' has no '**Enforced by:**' line naming an enforcer")
-        for item in enforced:
-            if problem := check_enforcer(item, root, deny, hooks):
-                errors.append(f"{rel}: rule '{rule}': {problem}")
-        sources = [s.strip() for s in field(section, "Sources").split(",") if s.strip()]
-        if not sources:
-            errors.append(f"{rel}: rule '{rule}' has no '**Sources:**' line citing an LDS repo")
-        for source in sources:
-            if source not in SOURCE_REPOS:
-                errors.append(f"{rel}: rule '{rule}': unknown source repo '{source}'")
+        errors.extend(check_rule_fields(rel, rule, section, root, deny, hooks))
+        safety = field(section, "Safety")
+        if safety == "yes":
+            tagged.add(rule)
+        elif safety:
+            errors.append(f"{rel}: rule '{rule}': '**Safety:**' must be 'yes' or left out")
     for rule, summary in PRD_RULES.items():
         if rule not in seen:
             errors.append(f"{rel}: PRD 5.7 rule '{rule}' ({summary}) has no '### {rule}: ...' entry")
+    for rule in sorted(SAFETY_RULES - tagged):
+        errors.append(f"{rel}: safety rule '{rule}' must be present and tagged '**Safety:** yes'")
+    for rule in sorted(tagged - SAFETY_RULES):
+        errors.append(f"{rel}: rule '{rule}' is tagged '**Safety:** yes' but is not in "
+                      "SAFETY_RULES in scripts/check_repo.py; change both together")
+    return errors, seen
+
+
+def check_variant(path: Path, root: Path, base: set[str],
+                  deny: set[str], hooks: list[str]) -> list[str]:
+    """A variant links to the base, stays short, and only adds rules or extends base rules that
+    are not safety rules. It does not name a safety rule or use words that loosen a rule."""
+    rel = path.relative_to(root).as_posix()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        return [f"{rel}: cannot read: {exc}"]
+    errors = []
+    if not BASE_LINK.search(text):
+        errors.append(f"{rel}: must link to the base standards as '](../dbt.md)'")
+    words = len(text.split())
+    if words > MAX_VARIANT_WORDS:
+        errors.append(f"{rel}: {words} words; keep a variant under {MAX_VARIANT_WORDS}")
+    prose = without_code(text)
+    anchors = re.findall(r"dbt\.md#([^)\s]+)", text)
+    for rule in sorted(SAFETY_RULES):
+        named = re.search(rf"(?<![a-z0-9-]){re.escape(rule)}(?![a-z0-9-])", text)
+        linked = any(a == rule or a.startswith(f"{rule}-") for a in anchors)
+        if named or linked:
+            errors.append(f"{rel}: names safety rule '{rule}'; a variant may not extend, restate "
+                          "or qualify a safety rule, which applies in full")
+    for phrase in sorted({m.group(1).lower() for m in RELAXING.finditer(prose)}):
+        errors.append(f"{rel}: '{phrase}' reads as relaxing a rule; variants extend, never relax. "
+                      "Rephrase if that is not meant")
+    seen = set()
+    for heading, section in rule_sections(text):
+        match = VARIANT_HEADING.fullmatch(heading)
+        if not match:
+            errors.append(f"{rel}: heading '{heading.strip()}' is not in the form "
+                          "'### extends base-rule-id: Rule' or '### new-rule-id: Rule'")
+            continue
+        extends, rule = match.groups()
+        if rule in seen:
+            errors.append(f"{rel}: rule '{rule}' appears more than once")
+        seen.add(rule)
+        if extends and rule not in base:
+            errors.append(f"{rel}: extends '{rule}', which is not a rule in {STANDARDS.as_posix()}")
+        elif not extends and rule in base:
+            errors.append(f"{rel}: restates base rule '{rule}'; write '### extends {rule}: ...' "
+                          "and say only what it adds")
+        errors.extend(check_rule_fields(rel, rule, section, root, deny, hooks))
+    return errors
+
+
+def check_variants(root: Path, base: set[str], deny: set[str], hooks: list[str]) -> list[str]:
+    folder = root / VARIANTS_DIR
+    if not folder.is_dir():
+        return []
+    errors = []
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.suffix == ".md":
+            errors.extend(check_variant(path, root, base, deny, hooks))
+        else:
+            errors.append(f"{path.relative_to(root).as_posix()}: {VARIANTS_DIR.as_posix()}/ "
+                          "holds only variant .md files")
     return errors
 
 
 def check(root: Path) -> list[str]:
-    errors: list[str] = check_standards(root)
+    deny, hooks, errors = load_settings(root)
+    standards_errors, base = check_standards(root, deny, hooks)
+    errors += standards_errors + check_variants(root, base, deny, hooks)
     market_path = root / MARKETPLACE
     try:
         market = json.loads(market_path.read_text(encoding="utf-8"))

@@ -12,10 +12,11 @@ The rules are enforced by automation (hooks, settings and CI) wherever possible,
 | --- | --- |
 | `core/` | Plugin `lds-core`: team-agnostic skills for requirements, planning and repo setup |
 | `guardrails/` | Settings template, hooks and secrets scanning for consuming repos; see its [README](guardrails/README.md) |
+| `standards/` | The [dbt standards](standards/dbt.md) every LDS dbt repo follows, and [variants](standards/variants/) that add to them for one repo |
 | `docs/requirements/` | The PRD and the v0.1.0 plan |
 | `scripts/`, `tests/` | The checks CI runs on this repo, and a [synthetic dbt fixture](tests/fixtures/dbt_project/README.md) for testing hooks and skills |
 
-Other folders (`data-engineering/`, `standards/`, `templates/`) arrive with the tasks that need them.
+Other folders (`data-engineering/`, `templates/`) arrive with the tasks that need them.
 
 ### Skills
 

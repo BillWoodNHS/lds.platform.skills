@@ -49,6 +49,18 @@ What the rule asks, in a sentence or two.
 - The rule ID is lower case with hyphens. The rules in PRD 5.7 are listed by ID in `PRD_RULES` in `scripts/check_repo.py`: change that list and the PRD together.
 - `Enforced by` lists one or more enforcers, separated by `;`: `hook` (a file in `guardrails/hooks/` that a hook in `guardrails/settings.template.json` runs), `CI` (a workflow file in `.github/workflows/` or `guardrails/workflows/`, and a job in it), `deny` (a rule in `guardrails/settings.template.json`'s `permissions.deny`), or `review` where nothing automatic covers the rule. CI fails if a named hook, workflow, job or deny rule does not exist.
 - `Sources` names the LDS repos the rule comes from, separated by commas.
+- `Safety: yes` marks a rule that keeps real data and accounts out of reach. The safety rules are listed in `SAFETY_RULES` in `scripts/check_repo.py`: change that list and the tags together.
+
+## Adding a standards variant
+
+A variant, `standards/variants/<repo>.md`, holds only what differs for one repo (or a few that share code). It extends the base and never relaxes it. Detail that belongs to one repo, such as commands and folders, stays in that repo's own `AGENTS.md` or `CLAUDE.md`. CI (`scripts/check_repo.py`) fails a variant that:
+
+- does not link to the base as `](../dbt.md)`, or is over 500 words;
+- has a `###` rule heading that is not `### extends base-rule-id: ...` (a base rule it adds to) or `### new-rule-id: ...` (a rule the base does not have); a new rule must not reuse a base rule's ID;
+- names a safety rule anywhere, including in a heading, a link anchor or code. A variant cannot touch a safety rule at all;
+- uses a word that loosens a rule: "does not apply", "need not", "not required", "optional", "exempt", "except", "waive", "override" or "relax" in any form. This is a heuristic: rephrase if you meant something else. Review still reads every variant for anything that weakens the base.
+
+Each rule in a variant has the same `Enforced by` and `Sources` lines as a base rule.
 
 ## Adding a plugin for your team
 
