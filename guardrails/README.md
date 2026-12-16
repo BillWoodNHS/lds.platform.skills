@@ -32,11 +32,11 @@ Hooks and deny rules stop an agent's **mistakes**; they read command text, so a 
 Agents may not read `.env` or `.env.*` in any folder of the project: the root, a dbt project in a subfolder, or deeper. Two layers enforce this:
 
 - The deny rules `Read(**/.env)` and `Read(**/.env.*)`. Claude Code reads these with gitignore syntax relative to the folder Claude Code was started in, so `**/` matches that folder and every folder below it ([Claude Code permissions](https://code.claude.com/docs/en/permissions)). They cover Claude's Read tool and the shell reads Claude Code recognises, such as `cat`, `head` and `tail`.
-- `./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`, where `./` means the project root ([sandbox paths](https://code.claude.com/docs/en/settings-reference)). These also stop commands the deny rules cannot see, such as `grep -r` or a Python script.
+- `./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`, where `./` means the project root ([sandbox paths](https://code.claude.com/docs/en/settings-reference)). These also stop sandboxed commands the deny rules cannot see, such as `grep -r` or a Python script. They do not cover the commands that run outside the sandbox (see below).
 
 `.env.*` covers `.env.example` too, and Claude Code cannot allow one file back once a deny rule matches. That is why each dbt project commits `env.example`, with no leading dot (rule `env-example` in [`standards/dbt.md`](../standards/dbt.md)): it stays readable.
 
-Start Claude Code from the repo root. The deny rules do not cover a `.env` above the folder it was started in, though the sandbox entries still do.
+Start Claude Code from the repo root. The deny rules do not cover a `.env` above the folder it was started in.
 
 ## Commands that run outside the sandbox
 
