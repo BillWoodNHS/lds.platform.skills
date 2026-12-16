@@ -68,6 +68,33 @@ Changes, all 2026-12-16:
 - `agents/openai.yaml`: unchanged.
 - Added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
 
+### to-tickets
+
+| Field | Value |
+| --- | --- |
+| Upstream path | `skills/engineering/to-tickets/` |
+| Copied from commit | `4cf254eb8ad1036500595515332f8b3030c25cce` (upstream `main` HEAD, 2026-12-15) |
+| Last upstream change to this path | `255351f0a1d3a3a1b6fcf87200c1110f5e8c5777` (2026-11-29) |
+| Copied on | 2026-12-16 |
+| Local path | `core/skills/to-tickets/` |
+| Status | Adapted |
+
+Files copied: `SKILL.md`, `agents/openai.yaml`.
+
+Changes, all 2026-12-16:
+
+- Description: says the input is a spec from `to-spec` (`docs/requirements/<short-name>.md`) or the current conversation, that the output is GitHub issues created only once the user approves the full list, when to use it (once a spec is agreed) and when not to ("Do not use to write a spec, gather requirements, or change existing issues"). `disable-model-invocation: true` kept, so only a person starts it.
+- Removed the dependency on upstream `setup-matt-pocock-skills` (the tracker and triage labels "should have been provided to you").
+- GitHub issues only, created with `gh api` (REST), one `POST repos/{owner}/{repo}/issues` per ticket with the body passed from a file in the temporary folder; every call is allowed by `guardrails/hooks/git_guard.py`. Dropped the local-files tracker (`.scratch/.../issues/`) and its template, other trackers, native blocking links and sub-issues. Dependencies are `Blocked by: #N` lines in the issue body, and the issues are created in dependency order so each number exists. If a call fails, the skill stops and reports what was created.
+- Step 1 reads the standards the repo's `AGENTS.md` links to, as `to-spec` does, and tells the user to run `setup-lds-repo` if it links to none. "Domain glossary" and "ADRs" dropped for length.
+- Each ticket must name its test (for a dbt model: synthetic input, expected output and a comparing test that fails first, rule `test-first`), link back to the spec, and keep the spec's open questions as placeholders (rule `no-invented-values`). "Sized to fit in a single fresh context window" kept, with "one pull request" added.
+- Labels: dropped the `ready-for-agent` triage label. The skill lists the repo's labels and proposes only names already in that list, or none; it never creates a label (GitHub would create an unknown name silently).
+- The "quiz the user" step became: show every ticket in full (title, labels, body) and create nothing until the user says yes. "Do NOT close or modify any parent issue" widened to never editing, labelling, commenting on or closing any existing issue.
+- Wide-refactor (expand-contract) paragraph cut to one sentence; "Work the frontier" dropped.
+- Issue template: "Parent" became a `Spec:` link to the committed spec or its issue; added a Test section and an acceptance criterion that the test failed first; `Blocked by` is one `Blocked by: #N` line per blocker. British English and synthetic examples only (rule `synthetic-data`). Shortened throughout to stay under the 500-word limit.
+- `agents/openai.yaml`: unchanged.
+- Added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
+
 ### git-guardrails-claude-code (as `guardrails/hooks/git_guard.py`)
 
 | Field | Value |
