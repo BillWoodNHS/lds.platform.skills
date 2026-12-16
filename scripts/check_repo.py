@@ -1,4 +1,4 @@
-"""Check the marketplace, plugins, skills, dbt standards and standards variants in this repository.
+"""Check the marketplace, plugins, skills, dbt standards, standards variants and agent templates.
 
 Standard-library Python only, so it runs in CI and on Windows laptops alike.
 Usage: python scripts/check_repo.py [repo_root]
@@ -53,6 +53,21 @@ RULE_START = re.compile(r"(?:extends\s+)?`?([a-z0-9_-]+)`?\s*(?::|$)", re.IGNORE
 HOOK = re.compile(r"hook `([^`]+)`")
 CI = re.compile(r"CI `([^`]+)` job `([^`]+)`")
 DENY = re.compile(r"deny `([^`]+)`")
+
+TEMPLATES_DIR = Path("templates")
+AGENTS_TEMPLATE = "AGENTS.md"
+CLAUDE_TEMPLATE = "CLAUDE.md"
+# The placeholders setup-lds-repo fills in, written {{NAME}}. Change templates/README.md too.
+PLACEHOLDERS = {"LDS_TAG", "LDS_VARIANT"}
+PLACEHOLDER = re.compile(r"\{\{([^{}]*)\}\}")
+REPO_URL = "https://github.com/BillWoodNHS/lds.platform.skills"
+# Any URL that names this repo, in any capitals or form (http, www, raw.githubusercontent.com),
+# so a link that is not exactly REPO_URL/blob/{{LDS_TAG}}/... is caught rather than missed.
+REPO_LINK = re.compile(r"https?://[^)\s>]*lds\.platform\.skills\b[^)\s>]*", re.IGNORECASE)
+# A Markdown link target: a relative one would break once the template is in another repo.
+LINK_TARGET = re.compile(r"\]\(\s*<?([^)\s>]*)")
+PINNED_LINK = re.compile(re.escape(REPO_URL)
+                         + r"/(?:blob|tree)/\{\{LDS_TAG\}\}(?:/([^)#\s]*))?(?:#([^)\s]*))?")
 
 
 def frontmatter(text: str) -> dict[str, str] | None:
@@ -319,10 +334,84 @@ def check_variants(root: Path, base: set[str], deny: set[str], hooks: list[str])
     return errors
 
 
+def heading_anchors(text: str) -> set[str]:
+    """Return the anchor GitHub gives each Markdown heading: lower case, punctuation dropped,
+    spaces as hyphens."""
+    anchors = set()
+    for match in re.finditer(r"^#{1,6} +(.*?) *$", without_code(text), re.MULTILINE):
+        anchors.add(re.sub(r"[^\w\- ]", "", match.group(1).lower()).replace(" ", "-"))
+    return anchors
+
+
+def check_template_link(rel: str, link: str, root: Path) -> str | None:
+    """A link into this repo is pinned to {{LDS_TAG}} and names a file and heading that exist.
+    `{{LDS_VARIANT}}` in the path must match at least one variant."""
+    match = PINNED_LINK.fullmatch(link)
+    if not match:
+        return f"{rel}: link '{link}' must be pinned as {REPO_URL}/blob/{{{{LDS_TAG}}}}/<path>"
+    path, anchor = match.group(1) or "", match.group(2)
+    pattern = path.replace("{{LDS_VARIANT}}", "*")
+    if (PLACEHOLDER.search(pattern) or re.search(r"[*?\[\]]", path.replace("{{LDS_VARIANT}}", ""))
+            or pattern.startswith("/") or ".." in Path(pattern).parts):
+        return f"{rel}: link '{link}' has a path that cannot be checked"
+    targets = sorted(root.glob(pattern)) if pattern else [root]
+    if not targets:
+        return f"{rel}: link '{link}' points to '{path}', which is not in this repo"
+    if anchor:
+        for target in targets:
+            if not target.is_file() or anchor not in heading_anchors(
+                    target.read_text(encoding="utf-8")):
+                return (f"{rel}: link '{link}': '#{anchor}' is not a heading in "
+                        f"{target.relative_to(root).as_posix()}")
+    return None
+
+
+def check_templates(root: Path) -> list[str]:
+    """The AGENTS.md and CLAUDE.md templates use only known placeholders, link only to files and
+    headings that exist at the pinned tag, link to every safety rule, and CLAUDE.md imports
+    AGENTS.md."""
+    folder = root / TEMPLATES_DIR
+    if not folder.is_dir():
+        return []
+    errors = []
+    for name in (AGENTS_TEMPLATE, CLAUDE_TEMPLATE):
+        rel = (TEMPLATES_DIR / name).as_posix()
+        try:
+            text = (folder / name).read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            errors.append(f"{rel}: cannot read: {exc}")
+            continue
+        for found in PLACEHOLDER.findall(text):
+            if found not in PLACEHOLDERS:
+                errors.append(f"{rel}: unknown placeholder '{{{{{found}}}}}'; use one of "
+                              f"{', '.join(f'{{{{{p}}}}}' for p in sorted(PLACEHOLDERS))}")
+        rest = PLACEHOLDER.sub("", text)
+        if "{{" in rest or "}}" in rest:
+            errors.append(f"{rel}: has an unclosed '{{{{' or a stray '}}}}'")
+        for bare in sorted(p for p in PLACEHOLDERS if p in rest):
+            errors.append(f"{rel}: '{bare}' must be written '{{{{{bare}}}}}' to be filled in")
+        for target in LINK_TARGET.findall(without_code(text)):
+            if not re.match(r"https?://", target):
+                errors.append(f"{rel}: link '{target}' must be a full https:// URL; a relative link "
+                              f"breaks in a consuming repo")
+        links = REPO_LINK.findall(text)
+        errors.extend(problem for link in links if (problem := check_template_link(rel, link, root)))
+        if name == AGENTS_TEMPLATE:
+            anchors = {m.group(2) for link in links if (m := PINNED_LINK.fullmatch(link))
+                       and m.group(1) == STANDARDS.as_posix() and m.group(2)}
+            for rule in sorted(SAFETY_RULES):
+                if not any(a.startswith(f"{rule}-") for a in anchors):
+                    errors.append(f"{rel}: must link to safety rule '{rule}' in "
+                                  f"{STANDARDS.as_posix()}")
+        if name == CLAUDE_TEMPLATE and text.lstrip().split("\n", 1)[0].strip() != "@AGENTS.md":
+            errors.append(f"{rel}: must start with '@AGENTS.md'")
+    return errors
+
+
 def check(root: Path) -> list[str]:
     deny, hooks, errors = load_settings(root)
     standards_errors, base = check_standards(root, deny, hooks)
-    errors += standards_errors + check_variants(root, base, deny, hooks)
+    errors += standards_errors + check_variants(root, base, deny, hooks) + check_templates(root)
     market_path = root / MARKETPLACE
     try:
         market = json.loads(market_path.read_text(encoding="utf-8"))
