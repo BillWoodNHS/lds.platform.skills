@@ -36,6 +36,8 @@ Agents may not read `.env` or `.env.*` in any folder of the project: the root, a
 
 `.env.*` covers `.env.example` too, and Claude Code cannot allow one file back once a deny rule matches. That is why each dbt project commits `env.example`, with no leading dot (rule `env-example` in [`standards/dbt.md`](../standards/dbt.md)): it stays readable.
 
+A sandbox entry that matches a folder hides everything in it, so a virtualenv folder named `.env` cannot be read or run from by sandboxed commands either. Name virtualenvs `.venv`. Sandboxed tools that load `.env` themselves, such as `docker compose` or python-dotenv, will not see it.
+
 Start Claude Code from the repo root. The deny rules do not cover a `.env` above the folder it was started in.
 
 ## Commands that run outside the sandbox
