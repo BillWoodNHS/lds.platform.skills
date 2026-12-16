@@ -18,14 +18,25 @@ Hooks, settings and secrets scanning that consuming repos commit, so the safe st
 
 | Layer | Stops | Platforms |
 | --- | --- | --- |
-| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml` or `~/.ssh`, whatever the command looks like; shell writes to `.claude/`, `.git/hooks`, `.git/config` and the gitleaks files | macOS, Linux, WSL2. **Not native Windows** (see below) |
+| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml`, `~/.ssh` or a `.env` or `.env.*` file anywhere in the project, whatever the command looks like; shell writes to `.claude/`, `.git/hooks`, `.git/config` and the gitleaks files | macOS, Linux, WSL2. **Not native Windows** (see below) |
 | **Hooks** | The specific git, gh and dbt commands above, with a clear reason | Everywhere, for the Bash and PowerShell tools |
-| **Deny rules** (`permissions.deny`) | Reading credential files with Claude's tools or simple shell reads such as `cat`; `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
+| **Deny rules** (`permissions.deny`) | Reading credential files (including `.env` and `.env.*` in any folder) with Claude's tools or simple shell reads such as `cat`; `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
 | **gitleaks** | Secrets in commits, at commit time and in CI | Everywhere |
 
 `failIfUnavailable: true` makes Claude Code refuse to start when the sandbox cannot run, instead of quietly running commands without it. `allowUnsandboxedCommands: false` stops an agent asking to run a command outside it.
 
 Hooks and deny rules stop an agent's **mistakes**; they read command text, so a script written to disk and then run can get past them. The sandbox is the layer that does not depend on reading the command. The hard boundary is still that agents never hold Snowflake credentials (PRD 5.2).
+
+## Environment files
+
+Agents may not read `.env` or `.env.*` in any folder of the project: the root, a dbt project in a subfolder, or deeper. Two layers enforce this:
+
+- The deny rules `Read(**/.env)` and `Read(**/.env.*)`. Claude Code reads these with gitignore syntax relative to the folder Claude Code was started in, so `**/` matches that folder and every folder below it ([Claude Code permissions](https://code.claude.com/docs/en/permissions)). They cover Claude's Read tool and the shell reads Claude Code recognises, such as `cat`, `head` and `tail`.
+- `./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`, where `./` means the project root ([sandbox paths](https://code.claude.com/docs/en/settings-reference)). These also stop commands the deny rules cannot see, such as `grep -r` or a Python script.
+
+`.env.*` covers `.env.example` too, and Claude Code cannot allow one file back once a deny rule matches. That is why each dbt project commits `env.example`, with no leading dot (rule `env-example` in [`standards/dbt.md`](../standards/dbt.md)): it stays readable.
+
+Start Claude Code from the repo root. The deny rules do not cover a `.env` above the folder it was started in, though the sandbox entries still do.
 
 ## Commands that run outside the sandbox
 
