@@ -64,7 +64,7 @@ Apply the template to this repo's `.claude/settings.json` and pre-commit; add th
 ## 8. `standards/dbt.md`
 
 The shared rules in PRD 5.7, each with what enforces it (a hook, a CI check, or "review" where nothing can yet). Cites the LDS repos where each rule comes from.
-**Test:** reviewed against the five existing `CLAUDE.md` files; nothing contradicts them.
+**Test:** reviewed against the five existing `CLAUDE.md` files (`CLAUDE.md` at the root of `BillWoodNHS/lds.core.engine`, `BillWoodNHS/lds.data-ingestion`, `BillWoodNHS/lds.transform.conformed`, `BillWoodNHS/lds.datapoints` and `NHSISL/LondonDataService.reference`); nothing contradicts them except where the PRD is deliberately stricter, recorded in the PR. CI (`scripts/check_repo.py`, the `repo` job) fails if a PRD 5.7 rule is missing, a rule names no enforcer or source, or a named hook, workflow job or deny rule does not exist (#40).
 
 ## 9. `lds.core.engine` variant
 

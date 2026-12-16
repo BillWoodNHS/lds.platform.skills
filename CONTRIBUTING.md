@@ -33,6 +33,23 @@ A skill must:
 
 CI checks points 2 and 3. Reviewers check the rest.
 
+## Changing the dbt standards
+
+[`standards/dbt.md`](standards/dbt.md) has one `###` heading per rule, in a fixed format that `scripts/check_repo.py` reads:
+
+```markdown
+### rule-id: A short statement of the rule
+
+What the rule asks, in a sentence or two.
+
+**Enforced by:** hook `guardrails/hooks/dbt_guard.py`; deny `Bash(snowsql *)`; CI `.github/workflows/checks.yml` job `changelog`; review
+**Sources:** lds.datapoints, lds.reference
+```
+
+- The rule ID is lower case with hyphens. The rules in PRD 5.7 are listed by ID in `PRD_RULES` in `scripts/check_repo.py`: change that list and the PRD together.
+- `Enforced by` lists one or more enforcers, separated by `;`: `hook` (a file in `guardrails/hooks/` that a hook in `guardrails/settings.template.json` runs), `CI` (a workflow file in `.github/workflows/` or `guardrails/workflows/`, and a job in it), `deny` (a rule in `guardrails/settings.template.json`'s `permissions.deny`), or `review` where nothing automatic covers the rule. CI fails if a named hook, workflow, job or deny rule does not exist.
+- `Sources` names the LDS repos the rule comes from, separated by commas.
+
 ## Adding a plugin for your team
 
 1. Create a top-level folder named after your area, for example `analytics/`. Create it only when you have a skill to put in it, not as a placeholder.
