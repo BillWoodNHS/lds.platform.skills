@@ -42,6 +42,32 @@ Changes:
 - `SKILL.md` description: added "Do not use once requirements are agreed and the task is implementation, or for a quick factual question." Our skill bar (`CONTRIBUTING.md`) requires every skill an agent can start by itself to say when not to use it. 2026-12-15.
 - Added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
 
+### to-spec
+
+| Field | Value |
+| --- | --- |
+| Upstream path | `skills/engineering/to-spec/` |
+| Copied from commit | `4cf254eb8ad1036500595515332f8b3030c25cce` (upstream `main` HEAD, 2026-12-15) |
+| Last upstream change to this path | `5c89081d4bbeb3d039a42093653f90bb698d780e` (2026-08-19) |
+| Copied on | 2026-12-16 |
+| Local path | `core/skills/to-spec/` |
+| Status | Adapted |
+
+Files copied: `SKILL.md`, `agents/openai.yaml`.
+
+Changes, all 2026-12-16:
+
+- Description: says the skill writes to `docs/requirements/` and, if asked, a GitHub issue; when to use it (after a change has been talked through, for example after grilling); and when not to ("Do not use to gather requirements from scratch, or to split a spec into tickets"). `disable-model-invocation: true` kept, so only a person starts it.
+- Removed the dependency on upstream `setup-matt-pocock-skills` (the issue tracker and triage label "should have been provided to you").
+- The spec is written to `docs/requirements/<short-name>.md` (no date or issue number). If that file exists, the skill asks the user for another name and never overwrites. Publishing to an issue tracker became an optional GitHub issue, created with `gh api` (REST) only when the user says yes; its body is the spec's full text, because the spec may not be committed yet. Other trackers are ruled out. Dropped the `ready-for-agent` triage label; the issue gets no label (labelling belongs to `to-tickets`).
+- Step 1 reads the standards the repo's `AGENTS.md` links to (the LDS dbt standards and the repo's variant, pinned to a tag) and follows them without repeating them. If it links to none, the skill tells the user to run `setup-lds-repo` (or use this repo's templates), then carries on without citing rule IDs. "Domain glossary" and "ADRs" became the repo's own vocabulary and decision records.
+- Step 2 names the dbt test seam: synthetic input and expected output with a test comparing them (standards rule `test-first`).
+- Step 3 requires British English, synthetic examples only (rule `synthetic-data`), and placeholders instead of guessed values (rule `no-invented-values`). Each open question is also added to `docs/open-questions.md` (created if missing), linking back to the spec; `docs/placeholders.md` is not written at spec stage.
+- Step 2's confirmation with the user shortened to one sentence.
+- Template: added an Open Questions section (each undecided value, its placeholder, who decides it); replaced the mobile-banking user-story example with a synthetic data-analyst one; condensed the Implementation Decisions list (dropped "API contracts" and "Specific interactions", added columns and contracts) and the prototype exception; reworded Testing Decisions for models as well as modules, and to name the seam each is tested at; merged "Cover every aspect of the change" into the user-story instruction; British spellings ("synthesise", "behaviour"). Shortened throughout to stay under the 500-word limit.
+- `agents/openai.yaml`: unchanged.
+- Added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
+
 ### git-guardrails-claude-code (as `guardrails/hooks/git_guard.py`)
 
 | Field | Value |
