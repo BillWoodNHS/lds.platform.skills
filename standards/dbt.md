@@ -112,7 +112,9 @@ The comment can also be Jinja (`{# lds-exception: ... #}`), and opens on the sam
 **Enforced by:** CI `.github/workflows/checks.yml` job `dbt-standards`; review
 **Sources:** lds.datapoints, lds.transform.conformed, lds.core.engine
 
-The CI job runs [`scripts/check_dbt_project.py`](../scripts/check_dbt_project.py) on this repo's synthetic fixture. Consuming repos rely on review until they run the same script in CI ([#43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43)). The script reads the Jinja in model files under `model-paths` only, including Jinja inside SQL `--` comments, which dbt still renders; macros may branch on the target.
+The CI job runs [`scripts/check_dbt_project.py`](../scripts/check_dbt_project.py) on this repo's synthetic fixture. Consuming repos rely on review until they run the same script in CI ([#43](https://github.com/BillWoodNHS/lds.platform.skills/issues/43)). `setup-lds-repo` copies the script into a consuming repo, pinned to the release tag, as it does the hooks. Run it as `python check_dbt_project.py [--exclude GLOB ...] [path ...]`; `--exclude` (repeatable) skips projects whose folder matches the glob, relative to the path given, such as synthetic test fixture projects (`--exclude 'tests/fixtures/*'`). The script reads the Jinja in model files under `model-paths` only, including Jinja inside SQL `--` comments, which dbt still renders; macros may branch on the target.
+
+Known limits, left to review: the exception is a one-line comment, so `lds-exception:` on an inner line of a multi-line comment fails as malformed; and branching on the target through a variable that holds the engine type is not caught.
 
 ### no-database-names: No database or warehouse names in model configs
 
@@ -121,7 +123,7 @@ Model configs do not name a target database or warehouse (`database`, a snapshot
 **Enforced by:** CI `.github/workflows/checks.yml` job `dbt-standards`; review
 **Sources:** lds.transform.conformed, lds.core.engine
 
-The script checks `config()` calls in models and snapshots, and the `models:`, `seeds:` and `snapshots:` blocks of `dbt_project.yml` and of YAML files under the model, seed and snapshot paths. Source definitions are not model configs and are not checked. As for the rule above, consuming repos rely on review until #43.
+The script checks `config()` calls in models and snapshots, and the `models:`, `seeds:` and `snapshots:` blocks of `dbt_project.yml` and of YAML files under the model, seed and snapshot paths. Source definitions are not model configs and are not checked. Known limits, left to review: the dict form `config({'database': ...})` and flow-style YAML (`config: {database: ...}`) are not caught. As for the rule above, consuming repos rely on review until #43.
 
 ### env-example: A committed `env.example` lists the environment variables
 
@@ -130,7 +132,7 @@ Every dbt project commits an `env.example` next to `dbt_project.yml` that lists 
 **Enforced by:** CI `.github/workflows/checks.yml` job `dbt-standards`; review
 **Sources:** lds.datapoints, lds.data-ingestion, lds.transform.conformed, lds.core.engine
 
-The script fails a project with no `env.example`, a line in it that holds a value, or an `env_var()` it does not list. As for the rules above, consuming repos rely on review until #43.
+The script fails a project with no `env.example`, a line in it that holds a value, or an `env_var()` it does not list. A synthetic test fixture project that needs no `env.example` is skipped with `--exclude`. As for the rules above, consuming repos rely on review until #43.
 
 ### macro-expressions: Single-column macros return an expression without an alias
 

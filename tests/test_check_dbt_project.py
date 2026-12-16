@@ -246,6 +246,54 @@ class CheckDbtProjectTests(unittest.TestCase):
                                       "project's environment variables in it, names only "
                                       "(env-example)"])
 
+    def test_exclude(self):
+        # (name, excludes, projects that should still be reported for a missing env.example)
+        cases = [
+            ("no exclude checks every project", [], [".", "dbt", "tests/fixtures/a",
+                                                     "tests/fixtures/b/deep"]),
+            ("one fixture folder", ["tests/fixtures/a"], [".", "dbt", "tests/fixtures/b/deep"]),
+            ("star matches across folders", ["tests/fixtures/*"], [".", "dbt"]),
+            ("repeatable", ["tests/fixtures/*", "dbt"], ["."]),
+            ("trailing slash ignored", ["dbt/"], [".", "tests/fixtures/a",
+                                                  "tests/fixtures/b/deep"]),
+            ("the root itself", ["."], ["dbt", "tests/fixtures/a", "tests/fixtures/b/deep"]),
+            ("no match leaves all", ["fixtures"], [".", "dbt", "tests/fixtures/a",
+                                                   "tests/fixtures/b/deep"]),
+            ("question mark and classes", ["tests/fixtures/[ab]*"], [".", "dbt"]),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in (".", "dbt", "tests/fixtures/a", "tests/fixtures/b/deep"):
+                (root / folder / "models").mkdir(parents=True, exist_ok=True)
+                (root / folder / "dbt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
+            for name, excludes, reported in cases:
+                with self.subTest(name):
+                    files = [e.split(":")[0] for e in check_dbt_project.check([root], excludes)]
+                    self.assertEqual(sorted(files), sorted(
+                        "env.example" if p == "." else f"{p}/env.example" for p in reported))
+
+    def test_excluded_project_files_are_not_checked_as_the_outer_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path, text in GOOD.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text, encoding="utf-8")
+            fixture = root / "tests" / "fixtures" / "f"
+            (fixture / "models").mkdir(parents=True)
+            (fixture / "dbt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
+            (fixture / "models" / "m.sql").write_text(
+                "select '{{ env_var(\"FIXTURE_ONLY\") }}', '{{ target.type }}'",
+                encoding="utf-8")
+            self.assertEqual(check_dbt_project.check([root], ["tests/fixtures/*"]), [])
+
+    def test_main_exclude_option(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            (Path(tmp) / "fx" / "models").mkdir(parents=True)
+            (Path(tmp) / "fx" / "dbt_project.yml").write_text(PROJECT_YML, encoding="utf-8")
+            self.assertEqual(check_dbt_project.main(["x", tmp]), 1)
+            self.assertEqual(check_dbt_project.main(["x", "--exclude", "fx", tmp]), 0)
+            self.assertEqual(check_dbt_project.main(["x", tmp, "--exclude", "f*"]), 0)
+
     def test_synthetic_fixture_passes(self):
         self.assertEqual(check_dbt_project.check([REPO / "tests/fixtures/dbt_project"]), [])
 

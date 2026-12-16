@@ -23,16 +23,22 @@ The rule ID, an issue reference (`#123` or `owner/repo#123`) and a reason are al
 
 Standard-library Python only, so it runs in CI and on Windows laptops alike. Copy it into a
 consuming repo as it is; it reads nothing from this repo.
-Usage: python check_dbt_project.py [path ...]
+Usage: python check_dbt_project.py [--exclude GLOB ...] [path ...]
 Each path is a dbt project or a folder holding dbt projects (found by `dbt_project.yml`;
 a nested project, such as `integration_tests/`, is checked as a project of its own);
-the default is the current folder. Exit code 0 when every check passes, 1 otherwise.
+the default is the current folder. `--exclude GLOB` (repeatable) skips every project whose
+folder, relative to the path given, matches the glob, for example
+`--exclude 'tests/fixtures/*'` for synthetic test fixture projects. `*` matches across
+folders. An excluded project is not checked, and its files are not checked as part of the
+project around it. Exit code 0 when every check passes, 1 otherwise.
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
+from fnmatch import fnmatchcase
 import sys
 from pathlib import Path
 
@@ -283,7 +289,13 @@ def find_projects(path: Path) -> list[Path]:
     return projects
 
 
-def check(paths: list[Path]) -> list[str]:
+def excluded(project: Path, root: Path, excludes: list[str]) -> bool:
+    """True when the project's folder, relative to `root`, matches one of the globs."""
+    rel = project.relative_to(root).as_posix() if project != root else "."
+    return any(fnmatchcase(rel, glob.strip("/") or ".") for glob in excludes)
+
+
+def check(paths: list[Path], excludes: list[str] | None = None) -> list[str]:
     errors = []
     for path in paths:
         root = path.resolve()
@@ -291,12 +303,24 @@ def check(paths: list[Path]) -> list[str]:
         if not projects:
             errors.append(f"{path}: no dbt_project.yml found")
         for project in projects:
-            errors.extend(check_project(project, root))
+            if not excluded(project, root, excludes or []):
+                errors.extend(check_project(project, root))
     return errors
 
 
 def main(argv: list[str]) -> int:
-    errors = check([Path(p) for p in argv[1:]] or [Path(".")])
+    parser = argparse.ArgumentParser(
+        prog="check_dbt_project.py",
+        description="Check dbt projects against the scriptable rules in standards/dbt.md "
+                    "(engine-neutral-models, no-database-names, env-example).")
+    parser.add_argument("paths", nargs="*", metavar="path",
+                        help="a dbt project, or a folder holding dbt projects "
+                             "(default: the current folder)")
+    parser.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                        help="skip projects whose folder, relative to the path given, "
+                             "matches GLOB (for example 'tests/fixtures/*'); repeatable")
+    args = parser.parse_args(argv[1:])
+    errors = check([Path(p) for p in args.paths] or [Path(".")], args.exclude)
     for error in errors:
         print(f"ERROR {error}")
     print("All dbt project checks passed." if not errors else f"{len(errors)} problem(s) found.")
