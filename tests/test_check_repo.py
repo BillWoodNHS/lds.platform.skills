@@ -264,5 +264,160 @@ class StandardsTests(unittest.TestCase):
         self.assertEqual(check_repo.check(self.tree.root), [])
 
 
+GOOD_VARIANT = """# example variant
+
+Adds to [the dbt standards](../dbt.md) for one repo.
+
+### extends contracts: Contracts are also documented
+
+Each contract has a page.
+
+**Enforced by:** review
+**Sources:** lds.datapoints
+
+### new-rule: A rule the base does not have
+
+Something stricter.
+
+**Enforced by:** review
+**Sources:** lds.core.engine
+"""
+VARIANT = "standards/variants/example.md"
+NEW_RULE = "### new-rule: A rule the base does not have"
+
+
+class VariantTests(unittest.TestCase):
+    """standards/variants/: each case changes a good variant, and the check passes or names the problem."""
+
+    CASES = [
+        # (name, old text in GOOD_VARIANT, new text, expected error or None for a pass)
+        ("good variant passes", "", "", None),
+        ("link with an anchor passes", "](../dbt.md)", "](../dbt.md#rules)", None),
+        ("no link to the base", "](../dbt.md)", "](dbt.md)", "must link to the base standards"),
+        ("link to the wrong file", "](../dbt.md)", "](../other.md)", "must link to the base standards"),
+        ("extends an unknown rule", "### extends contracts:", "### extends contract:",
+         "extends 'contract', which is not a rule"),
+        ("restates a base rule", "### extends contracts:", "### contracts:",
+         "restates base rule 'contracts'"),
+        ("extends a safety rule", "### extends contracts:", "### extends local-duckdb:",
+         "names safety rule 'local-duckdb'"),
+        ("restates a safety rule", "### extends contracts:", "### synthetic-data:",
+         "names safety rule 'synthetic-data'"),
+        ("names a safety rule in prose", "Each contract has a page.",
+         "See no-usage-stats for why.", "names safety rule 'no-usage-stats'"),
+        ("names a safety rule in a link", "](../dbt.md)", "](../dbt.md#local-duckdb-run-dbt-on-local-duckdb-only)",
+         "names safety rule 'local-duckdb'"),
+        ("names a safety rule in code", "Something stricter.",
+         "Something stricter.\n\n```\nsynthetic-data\n```", "names safety rule 'synthetic-data'"),
+        ("names a safety rule in other capitals", "Each contract has a page.",
+         "Local-DuckDB is narrower here.", "names safety rule 'local-duckdb'"),
+        ("names a safety rule with underscores", "Each contract has a page.",
+         "See no_usage_stats.", "names safety rule 'no-usage-stats'"),
+        ("names a safety rule in a capitalised anchor", "](../dbt.md)",
+         "](../dbt.md#Synthetic-Data-Synthetic-data-only)", "names safety rule 'synthetic-data'"),
+        ("a longer ID that contains a safety ID is not a match", NEW_RULE,
+         "### local-duckdb-files: A rule the base does not have", None),
+        ("## heading defines a base rule", NEW_RULE, "## contracts: Again",
+         "defines base rule 'contracts' outside a '###' heading"),
+        ("# heading defines a base rule", NEW_RULE, "# extends contracts: Again",
+         "defines base rule 'contracts' outside a '###' heading"),
+        ("#### heading defines a base rule", NEW_RULE, "#### extends test-first: Again",
+         "defines base rule 'test-first' outside a '###' heading"),
+        ("###### heading defines a base rule", NEW_RULE, "###### sqlfluff",
+         "defines base rule 'sqlfluff' outside a '###' heading"),
+        ("bold defines a base rule", "Something stricter.", "**contracts:** Something stricter.",
+         "defines base rule 'contracts' outside a '###' heading"),
+        ("bold with the colon outside", "Something stricter.", "**extends test-first**: Seeds first.",
+         "defines base rule 'test-first' outside a '###' heading"),
+        ("bold in other capitals and underscores", "Something stricter.", "**Generated_Files:** Hands off.",
+         "defines base rule 'generated-files' outside a '###' heading"),
+        ("bold with code around the ID", "Something stricter.", "**`yes-no-names`:** Flags.",
+         "defines base rule 'yes-no-names' outside a '###' heading"),
+        ("underscore bold defines a base rule", "Something stricter.", "__contracts:__ Again.",
+         "defines base rule 'contracts' outside a '###' heading"),
+        ("## heading that is not a rule ID passes", NEW_RULE, "## Rules\n\n" + NEW_RULE, None),
+        ("#### heading with a new ID passes", "**Sources:** lds.core.engine\n",
+         "**Sources:** lds.core.engine\n\n#### note: An aside\n\nText.\n", None),
+        ("bold that names a rule in a sentence passes", "Something stricter.",
+         "**Contracts are law** still holds.", None),
+        ("bold base ID in code is not prose", "Something stricter.",
+         "Something stricter.\n\n```\n**contracts:** x\n```", None),
+        # Known limits, left to review (see CONTRIBUTING).
+        ("known limit: a new ID that starts with a safety ID passes", NEW_RULE,
+         "### local-duckdb-ci: A rule the base does not have", None),
+        ("known limit: a reworded ID passes", NEW_RULE, "### localduckdb: A rule the base does not have", None),
+        ("malformed heading", NEW_RULE, "### New rule: A rule", "is not in the form"),
+        ("duplicate rule", NEW_RULE, "### extends contracts: Again", "rule 'contracts' appears more than once"),
+        ("no enforcer", "Something stricter.\n\n**Enforced by:** review", "Something stricter.\n\n",
+         "rule 'new-rule' has no '**Enforced by:**'"),
+        ("enforcer that does not exist", "Something stricter.\n\n**Enforced by:** review",
+         "Something stricter.\n\n**Enforced by:** hook `guardrails/hooks/nope.py`",
+         "hook 'guardrails/hooks/nope.py' is not a file"),
+        ("no sources", "**Sources:** lds.core.engine", "**Sources:**",
+         "rule 'new-rule' has no '**Sources:**'"),
+        ("unknown source", "**Sources:** lds.core.engine", "**Sources:** lds.engine",
+         "unknown source repo 'lds.engine'"),
+        ("too long", "Something stricter.", "Something stricter. " + "word " * 500, "keep a variant under"),
+    ]
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tree = RepoTree(Path(self._tmp.name))
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_cases(self):
+        for name, old, new, expected in self.CASES:
+            with self.subTest(name):
+                self.assertIn(old, GOOD_VARIANT, "the case must change something")
+                self.tree.write(VARIANT, GOOD_VARIANT.replace(old, new, 1) if old else GOOD_VARIANT)
+                errors = " ".join(check_repo.check(self.tree.root))
+                if expected is None:
+                    self.assertEqual(errors, "")
+                else:
+                    self.assertIn(expected, errors)
+
+    def test_real_variants_pass(self):
+        self.assertTrue(sorted((REPO / "standards/variants").glob("*.md")))
+        self.assertEqual(check_repo.check(REPO), [])
+
+    def test_other_files_in_variants_fail(self):
+        self.tree.write("standards/variants/notes.txt", "x")
+        self.assertIn("holds only variant .md files", " ".join(check_repo.check(self.tree.root)))
+
+    def test_no_variants_folder_passes(self):
+        self.assertFalse((self.tree.root / "standards/variants").exists())
+        self.assertEqual(check_repo.check(self.tree.root), [])
+
+
+class SafetyTagTests(unittest.TestCase):
+    """standards/dbt.md tags exactly the rules in SAFETY_RULES."""
+
+    CASES = [
+        ("untagged safety rule", "**Safety:** yes\n**Enforced by:** review", "**Enforced by:** review",
+         "safety rule 'no-usage-stats' must be present and tagged"),
+        ("tag on another rule", "**Enforced by:** review\n**Sources:** lds.transform.conformed, lds.datapoints",
+         "**Safety:** yes\n**Enforced by:** review\n**Sources:** lds.transform.conformed, lds.datapoints",
+         "rule 'contracts' is tagged '**Safety:** yes' but is not in SAFETY_RULES"),
+        ("tag value other than yes", "**Safety:** yes\n**Enforced by:** review",
+         "**Safety:** no\n**Enforced by:** review", "'**Safety:**' must be 'yes' or left out"),
+    ]
+
+    def test_cases(self):
+        for name, old, new, expected in self.CASES:
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                tree = RepoTree(Path(tmp))
+                text = tree.read("standards/dbt.md")
+                self.assertIn(old, text)
+                tree.write("standards/dbt.md", text.replace(old, new, 1))
+                self.assertIn(expected, " ".join(check_repo.check(tree.root)))
+
+    def test_every_safety_rule_is_tagged_in_the_real_standards(self):
+        text = (REPO / "standards/dbt.md").read_text(encoding="utf-8")
+        for rule in check_repo.SAFETY_RULES:
+            self.assertIn("**Safety:** yes", section(text, rule))
+
+
 if __name__ == "__main__":
     unittest.main()
