@@ -32,7 +32,7 @@ Hooks and deny rules stop an agent's **mistakes**; they read command text, so a 
 Agents may not read `.env` or `.env.*` in any folder of the project: the root, a dbt project in a subfolder, or deeper. Two layers enforce this:
 
 - The deny rules `Read(**/.env)` and `Read(**/.env.*)`. Claude Code reads these with gitignore syntax relative to the folder Claude Code was started in, so `**/` matches that folder and every folder below it ([Claude Code permissions](https://code.claude.com/docs/en/permissions)). They cover Claude's Read tool and the shell reads Claude Code recognises, such as `cat`, `head` and `tail`.
-- `./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`, where `./` means the project root ([sandbox paths](https://code.claude.com/docs/en/settings-reference)). These also stop sandboxed commands the deny rules cannot see, such as `grep -r` or a Python script. They do not cover the commands that run outside the sandbox (see below).
+- `./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`, where `./` means the project root ([sandbox paths](https://code.claude.com/docs/en/settings-reference)). These also stop sandboxed commands the deny rules cannot see, such as `grep -r` or a Python script. They do not cover the commands that run outside the sandbox; for those, `git_guard.py` refuses credential files as input (see below).
 
 `.env.*` covers `.env.example` too, and Claude Code cannot allow one file back once a deny rule matches. That is why each dbt project commits `env.example`, with no leading dot (rule `env-example` in [`standards/dbt.md`](../standards/dbt.md)): it stays readable.
 
@@ -54,6 +54,7 @@ An excluded command has none of the sandbox's limits, so `git_guard.py` checks e
 - force-pushing, deleting remote branches and pushing to `main` or `master`;
 - git options that run a local program: `--upload-pack`, `--receive-pack`, `--exec`, remote helpers (`helper::address`) and `--recurse-submodules`;
 - reading a file from outside the project or the temporary folder: `git commit -F`, `--template` and `--pathspec-from-file`, `gh … --body-file`, and `gh api -F field=@file` or `--input`;
+- reading a credential file, even one inside the project: `.env` and `.env.*` in any folder (not `env.example`), `*.p8`, `*.pem`, `*.key`, and anything under `~/.snowflake`, `~/.ssh` or at `~/.dbt/profiles.yml`. This applies to the same options, with `--body-file` checked in every `gh` subcommand, and to a link that points at such a file. The list is `CREDENTIAL_FILES` in `git_guard.py`; it holds every `Read(...)` deny rule in the template, plus `*.key`, and a test fails if the two drift apart. When the hook cannot tell which file a path names (a variable, a wildcard such as `.e*`, or `~user`), it blocks;
 - `gh pr merge`, approving a PR (`gh pr review -a` or `--approve`, or an `APPROVE` review through `gh api`), `gh alias`, `gh extension` and `gh auth` other than `status`;
 - `gh api` calls other than reads and a short list of PR and issue writes (`GH_API_WRITES` in `git_guard.py`), so no merges, code pushes, settings changes or GraphQL. `--hostname`, `--verbose`, full URLs and method-override headers are blocked too.
 

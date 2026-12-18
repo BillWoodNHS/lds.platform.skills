@@ -270,6 +270,125 @@ class OutsideSandboxTests(unittest.TestCase):
                 self.assertNotIn(word, pattern.pattern, f"{method} {pattern.pattern}")
 
 
+# Issue #53: credential files inside the project, read by an option of a command that runs outside the sandbox.
+CREDENTIAL_FILE_BLOCK = [
+    # git commit -F, --template and --pathspec-from-file
+    "git commit -F .env",
+    "git commit -F transform/.env",
+    "git commit -qF .env.local",
+    "git commit --file=transform/.env.prod",
+    "git commit --file dbt/projects/lds_core/.env.dev",
+    "git commit -t .env",
+    "git commit --template=transform/.env",
+    "git commit --pathspec-from-file=.env",
+    "git commit -F ./transform/../.env",
+    "git commit -F 'transform\\.env'",
+    "git commit -F .ENV",
+    "git commit -F .env/notes.txt",
+    "git commit -F keys/rsa_key_example.p8",
+    "git commit -F certs/example.pem",
+    "git commit -F certs/example.key",
+    # gh --body-file and -F
+    "gh pr create --title x --body-file .env",
+    "gh pr create --title x --body-file=transform/.env",
+    "gh pr comment 34 -F transform/.env",
+    "gh pr edit 34 --body-file .env.dev",
+    "gh pr review 34 --comment --body-file .env",
+    "gh issue create --title x -F .env",
+    "gh issue comment 7 --body-file transform/.env.local",
+    "gh issue edit 7 --body-file certs/example.pem",
+    # gh api -F field=@file and --input, whatever the method
+    "gh api repos/o/r/issues -F body=@.env",
+    "gh api repos/o/r/issues -Fbody=@transform/.env",
+    "gh api repos/o/r/issues --field=body=@.env.local",
+    "gh api repos/o/r/issues/7/comments --input .env",
+    "gh api repos/o/r/issues --input=transform/.env",
+    "gh api -X GET repos/o/r/issues -F q=@.env",
+    # cannot tell which file: blocked
+    "git commit -F .e*",
+    "git commit -F '.env{,.local}'",
+    "gh api repos/o/r/issues -F body=@.en?",
+    "gh pr create --title x --body-file '[.]env'",
+    "git commit -F ~lds-no-such-user/notes.txt",
+    # hidden inside other commands
+    "bash -c 'git commit -F .env'",
+    "git add notes.md && git commit -F transform/.env",
+    "git status; gh pr create --title x --body-file .env",
+]
+
+CREDENTIAL_FILE_ALLOW = [
+    "git commit -F docs/msg.txt",
+    "git commit -F env.example",
+    "git commit -F transform/env.example",
+    "git commit -F docs/environment.md",
+    "git commit -F -",
+    "git commit -m 'Never commit .env files'",
+    "gh pr create --title x --body-file docs/body.md",
+    "gh pr create --title x --body-file /tmp/body.md",
+    "gh pr create --title x --body 'Do not pass --body-file .env'",
+    "gh issue comment 7 -F transform/env.example",
+    "gh api repos/o/r/issues -F body=@/tmp/x.md",
+    "gh api repos/o/r/issues -F body=@docs/body.md",
+    "gh api repos/o/r/issues --input /tmp/issue.json",
+    "gh api repos/o/r/issues --input -",
+    "gh api repos/o/r/issues -f body=.env",
+    "gh api repos/o/r/issues -F title=.env",
+]
+
+
+def template():
+    return json.loads((HOOK.parent.parent / "settings.template.json").read_text(encoding="utf-8"))
+
+
+class CredentialFileTests(unittest.TestCase):
+    def test_blocked(self):
+        for command in CREDENTIAL_FILE_BLOCK:
+            with self.subTest(command=command):
+                self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias),
+                                     f"should be blocked: {command!r}")
+
+    def test_allowed(self):
+        for command in CREDENTIAL_FILE_ALLOW:
+            with self.subTest(command=command):
+                reason = git_guard.check_command(command, lambda d: "feature/x", no_alias)
+                self.assertIsNone(reason, f"should be allowed: {command!r}: {reason}")
+
+    def test_reason_names_the_credential_file(self):
+        reason = git_guard.check_command("git commit -F transform/.env", lambda d: "feature/x", no_alias)
+        self.assertIn("credential file", reason)
+
+    def test_home_credential_locations(self):
+        for path in ("~/.ssh/id_example", "~/.snowflake/config.toml", "~/.dbt/profiles.yml", "~/.ssh"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(git_guard.credential_file(path))
+        # A dbt project's own profiles.yml reads its secrets through env_var(), so it may be read.
+        self.assertIsNone(git_guard.credential_file("transform/profiles.yml"))
+
+    def test_link_to_a_credential_file_is_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target, link = Path(tmp) / ".env", Path(tmp) / "body.md"
+            target.write_text("", encoding="utf-8")
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("cannot create a symbolic link here")
+            command = f"gh pr create --title x --body-file '{link}'"
+            self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+
+    def test_every_template_credential_rule_is_in_the_hook(self):
+        # The hook's list and the template's Read deny rules must not drift apart.
+        reads = {r[len("Read("):-1] for r in template()["permissions"]["deny"] if r.startswith("Read(")}
+        self.assertLessEqual(reads, set(git_guard.CREDENTIAL_FILES))
+        # The hook may add to the template only where it says so here.
+        self.assertEqual(set(git_guard.CREDENTIAL_FILES) - reads, {"**/*.key"})
+
+    def test_every_sandbox_deny_read_entry_is_blocked(self):
+        for entry in template()["sandbox"]["filesystem"]["denyRead"]:
+            path = entry.replace("./**/", "transform/models/").replace("*", "local")
+            with self.subTest(entry=entry, path=path):
+                self.assertIsNotNone(git_guard.credential_file(path))
+
+
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class HookEndToEndTests(unittest.TestCase):
     """Run the hook as Claude Code does, against a real repository."""
@@ -315,6 +434,16 @@ class HookEndToEndTests(unittest.TestCase):
     def test_powershell_tool_is_checked(self):
         self.checkout("feature/x")
         self.assertEqual(self.run_hook("git push --force", tool_name="PowerShell").returncode, 2)
+
+    def test_commit_message_from_a_project_env_file_is_blocked(self):
+        self.checkout("feature/x")
+        (self.repo / "transform").mkdir()
+        (self.repo / "transform" / ".env").write_text("", encoding="utf-8")
+        (self.repo / "msg.txt").write_text("Explain the change\n", encoding="utf-8")
+        result = self.run_hook("git commit -F transform/.env")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("credential file", result.stderr)
+        self.assertEqual(self.run_hook("git commit -F msg.txt").returncode, 0)
 
     def test_bad_input_is_blocked(self):
         self.assertEqual(self.run_hook(None, raw="not json").returncode, 2)
