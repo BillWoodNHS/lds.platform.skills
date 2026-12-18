@@ -106,7 +106,9 @@
       "denyRead": [
         "~/.snowflake",
         "~/.dbt/profiles.yml",
-        "~/.ssh"
+        "~/.ssh",
+        "./**/.env",
+        "./**/.env.*"
       ],
       "denyWrite": [
         "./.claude",
