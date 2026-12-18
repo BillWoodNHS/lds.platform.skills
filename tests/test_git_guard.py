@@ -284,6 +284,7 @@ CREDENTIAL_FILE_BLOCK = [
     "git commit -F ./transform/../.env",
     "git commit -F 'transform\\.env'",
     "git commit -F .ENV",
+    "git commit -F '.env '",
     "git commit -F .env/notes.txt",
     "git commit -F keys/rsa_key_example.p8",
     "git commit -F certs/example.pem",
@@ -310,6 +311,14 @@ CREDENTIAL_FILE_BLOCK = [
     "gh api repos/o/r/issues -F body=@.en?",
     "gh pr create --title x --body-file '[.]env'",
     "git commit -F ~lds-no-such-user/notes.txt",
+    # relative to `git -C` or an earlier `cd`, which git and gh read from
+    "git -C ~ commit -F .ssh/id_example",
+    "git -C ~/.dbt commit -F profiles.yml",
+    "git -C transform commit -F ../.env",
+    "cd ~ && git commit -F .ssh/id_example",
+    "cd ~/.ssh; gh pr create --title x --body-file id_example",
+    "cd \"$HOME\" && gh api repos/o/r/issues -F body=@.ssh/id_example",
+    "popd && git commit -F msg.txt",
     # hidden inside other commands
     "bash -c 'git commit -F .env'",
     "git add notes.md && git commit -F transform/.env",
@@ -322,6 +331,8 @@ CREDENTIAL_FILE_ALLOW = [
     "git commit -F transform/env.example",
     "git commit -F docs/environment.md",
     "git commit -F -",
+    "git -C transform commit -F msg.txt",
+    "git -C transform commit -F /tmp/msg.txt",
     "git commit -m 'Never commit .env files'",
     "gh pr create --title x --body-file docs/body.md",
     "gh pr create --title x --body-file /tmp/body.md",
@@ -373,6 +384,25 @@ class CredentialFileTests(unittest.TestCase):
             except (OSError, NotImplementedError):
                 self.skipTest("cannot create a symbolic link here")
             command = f"gh pr create --title x --body-file '{link}'"
+            self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+
+    def test_hard_link_is_blocked(self):
+        # A hard link to .env has its own name, so the hook cannot tell it is a credential file.
+        with tempfile.TemporaryDirectory() as tmp:
+            target, link = Path(tmp) / ".env", Path(tmp) / "body.md"
+            target.write_text("", encoding="utf-8")
+            try:
+                os.link(target, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("cannot create a hard link here")
+            command = f"gh pr create --title x --body-file '{link}'"
+            self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+
+    def test_relative_path_after_cd_starts_from_the_new_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            command = f"cd '{tmp}' && git commit -F msg.txt"
+            self.assertIsNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+            command = f"cd '{tmp}' && git commit -F .env"
             self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
 
     def test_every_template_credential_rule_is_in_the_hook(self):
