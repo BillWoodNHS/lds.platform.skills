@@ -26,6 +26,7 @@ Other folders (`data-engineering/`) arrive with the tasks that need them.
 | `grill-me` | `lds-core` | Starts a `grilling` session. Run it yourself; an agent will not start it. |
 | `grilling` | `lds-core` | Interviews you, a round of questions at a time, until a plan has no open decisions |
 | `to-spec` | `lds-core` | Turns a change you have talked through into a spec in `docs/requirements/` and, if you ask, a GitHub issue. Run it yourself; an agent will not start it. |
+| `to-tickets` | `lds-core` | Splits a spec into small GitHub issues, each naming its test and the issues that block it, and creates them only once you approve the list. Run it yourself; an agent will not start it. |
 
 ## Install
 
