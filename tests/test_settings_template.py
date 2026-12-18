@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -72,9 +73,100 @@ class TemplateShapeTests(unittest.TestCase):
                      "Bash(gh pr merge *)", "Bash(gh api *merge*)", "Edit(.claude/**)"):
             self.assertIn(rule, deny)
 
+    def test_project_env_files_are_denied_in_the_sandbox_too(self):
+        # `./` is the project root for sandbox paths in project settings. On Linux and WSL2 a sandbox
+        # wildcard works only after the first directory name of the resolved path, which `./` gives.
+        deny_read = load()["sandbox"]["filesystem"]["denyRead"]
+        for entry in ("./**/.env", "./**/.env.*"):
+            self.assertIn(entry, deny_read)
+
     def test_no_write_path_rules(self):
         # Claude Code does not enforce Write(...) path rules; Edit(...) covers writes.
         self.assertFalse([r for r in load()["permissions"]["deny"] if r.startswith("Write(")])
+
+
+def gitignore_regex(pattern):
+    """Compile a project-relative path pattern as Claude Code's Read rules do (gitignore syntax).
+
+    https://code.claude.com/docs/en/permissions, "How path patterns match": `*` matches within one
+    path segment, `**` across directories, and `Read(.env)` and `Read(**/.env)` are equivalent and
+    match at any depth under the directory the rule anchors at. As in gitignore, `*` also matches
+    a leading dot.
+    """
+    if pattern.startswith("./"):
+        # The documented example: `Read(./.env)` matches the `.env` in the current directory.
+        pattern = pattern[2:]
+    elif "/" not in pattern.rstrip("/"):
+        pattern = "**/" + pattern
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out, i = out + "(?:[^/]+/)*", i + 3
+        elif pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif pattern[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif pattern[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(pattern[i]), i + 1
+    return re.compile(out + r"\Z")
+
+
+def project_read_patterns():
+    """The template's Read deny patterns that are relative to the project (not ~/ or //)."""
+    rules = [r[len("Read("):-1] for r in load()["permissions"]["deny"] if r.startswith("Read(")]
+    return [p for p in rules if not p.startswith(("~/", "//"))]
+
+
+def denied(path, patterns):
+    return any(gitignore_regex(p).match(path) for p in patterns)
+
+
+class EnvFileDenyTests(unittest.TestCase):
+    """Issue #50: `.env` and `.env.*` are unreadable in every folder; `env.example` stays readable."""
+
+    DENIED = (".env", ".env.local", ".env.prod", ".env.example",
+              "transform/.env", "transform/.env.local",
+              "dbt/projects/lds_core/.env", "dbt/projects/lds_core/.env.dev",
+              "a/b/c/d/.env")
+    READABLE = ("env.example", "transform/env.example", "dbt/projects/lds_core/env.example",
+                "transform/dbt_project.yml", "transform/.envrc", "transform/my.env.yml",
+                ".environment", "README.md")
+
+    def test_matcher_follows_the_documented_examples(self):
+        self.assertTrue(gitignore_regex(".env").match("transform/.env"))
+        self.assertTrue(gitignore_regex("**/.env").match(".env"))
+        self.assertFalse(gitignore_regex("src/*.ts").match("src/a/b.ts"))
+        self.assertTrue(gitignore_regex("src/**/*.ts").match("src/a/b.ts"))
+        self.assertTrue(gitignore_regex("./.env").match(".env"))
+        self.assertFalse(gitignore_regex("./.env").match("transform/.env"))
+
+    def test_env_rules_are_explicit_about_depth(self):
+        deny = load()["permissions"]["deny"]
+        self.assertIn("Read(**/.env)", deny)
+        self.assertIn("Read(**/.env.*)", deny)
+        self.assertNotIn("Read(./.env)", deny)
+        self.assertNotIn("Read(./.env.*)", deny)
+
+    def test_env_files_are_denied_in_every_folder(self):
+        for patterns in (project_read_patterns(), load()["sandbox"]["filesystem"]["denyRead"]):
+            for path in self.DENIED:
+                with self.subTest(path=path, patterns=patterns):
+                    self.assertTrue(denied(path, patterns))
+
+    def test_env_example_and_other_files_stay_readable(self):
+        for patterns in (project_read_patterns(),
+                         [p for p in load()["sandbox"]["filesystem"]["denyRead"] if p.startswith("./")]):
+            for path in self.READABLE:
+                with self.subTest(path=path, patterns=patterns):
+                    self.assertFalse(denied(path, patterns))
+
+    def test_gitignore_keeps_env_files_out_and_env_example_in(self):
+        lines = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(".env", lines)
+        self.assertIn(".env.*", lines)
+        self.assertFalse(denied("transform/env.example", [l for l in lines if l and not l.startswith("#")]))
 
 
 @unittest.skipUnless(BASH, "bash is not installed")

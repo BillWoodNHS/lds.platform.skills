@@ -30,6 +30,7 @@ All notable changes to this repository are recorded here. The format follows [Ke
 
 ### Changed
 
+- **Consuming repos must take this change.** Settings template: agents are now denied reading `.env` and `.env.*` in every folder of the project, not only the repo root, so a `.env` beside a dbt project in a subfolder is covered. The deny rules are `Read(**/.env)` and `Read(**/.env.*)`, and the sandbox also denies sandboxed commands reading them (`./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`). `env.example` stays readable. Sandboxed commands can no longer read a `.env` either, including tools that load it themselves and a virtualenv folder named `.env` (use `.venv`). This makes a mandatory setting stricter: merge the new rules into each consuming repo's `.claude/settings.json`. Tests check that the patterns match nested `.env` and `.env.local` files and not `env.example` (#50).
 - PRD 5.7 lists the new dbt rules and the guidance chapter; plan task 8b added; PRD section 10 adds the review of publishing dbt docs as GitHub Pages (#47) to v0.2.0.
 - `templates/AGENTS.md`: the definition of done asks for every environment variable to be listed in `env.example`.
 - PRD 5.7: dbt's anonymous usage statistics turned off is now one of the shared standards.
