@@ -12,6 +12,14 @@ macro-paths: ["macros"]
 
 clean-targets: ["target", "logs"]
 
+# Synthetic rule for observation.is_active: the patient has an observation dated after
+# is_active_reference_date minus is_active_lookback_months, up to and including the reference
+# date. Both values are made up for this fixture; a real repo would confirm them
+# (standards: no-invented-values).
+vars:
+  is_active_reference_date: "2025-06-30"
+  is_active_lookback_months: 12
+
 flags:
   send_anonymous_usage_stats: false
 
@@ -38,3 +46,4 @@ seeds:
         sk_patient_id: varchar
         snomed_code: varchar
         clinical_date: date
+        is_active: boolean

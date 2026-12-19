@@ -13,5 +13,8 @@
 /.claude-plugin/        @<org>/<data-engineering-team>
 /SOURCES.md             @<org>/<data-engineering-team>
 
+# Data Engineering's own plugin.
+/data-engineering/      @<org>/<data-engineering-team>
+
 # Other teams add a line for their own plugin folder, for example:
 # /analytics/           @<org>/<analytics-team>
