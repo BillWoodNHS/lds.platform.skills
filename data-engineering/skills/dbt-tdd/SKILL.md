@@ -1,0 +1,32 @@
+---
+name: dbt-tdd
+description: "Change a dbt model test-first on local DuckDB: synthetic input and expected-output seeds, a test comparing them that fails first, then the model change. Use when adding or changing a column, filter or rule in a dbt model, or fixing a bug in one. Do not use when no dbt model changes, for engine or other Python code (use pytest), or for behaviour only Snowflake can show."
+---
+
+One behaviour per cycle, test first, on local DuckDB.
+
+## Before you start
+
+1. **Read the standards** the repo's `AGENTS.md` links to (the LDS dbt standards and the repo's variant) and follow them. If it links to none, tell the user to run `setup-lds-repo`, then carry on.
+2. **Pick the target** (rule `local-duckdb`): one on the allow-list in `.claude/lds-guardrails.json` (`dev` if that file is missing) that the project's own `profiles.yml` shows is `type: duckdb`. Pass it as `--target` every time. If there is none, or the profile is only in `~/.dbt/` (never read it), stop and ask the user. Never try another target.
+3. **State the rule** in one sentence. If a value is undecided, never guess (rule `no-invented-values`): put a placeholder in `vars:`, list it in `docs/placeholders.md` with who confirms it, and add the question to `docs/open-questions.md`.
+
+## Red
+
+4. **Write the synthetic input** seed (rule `synthetic-data`): made-up identifiers only. Include rows each side of every boundary, and nulls.
+5. **Write the expected output** seed in `seeds/expected/`, worked out by hand, never by running the model.
+6. **Write the test** (rule `test-first`): a singular test returning rows in one seed but not the other, both ways, or a dbt unit test. Extend any existing one.
+7. **See it fail.** From the dbt project's folder, run `dbt build --target <target> --select +<test>` (for a unit test, `+<model>`), adding `--full-refresh` if a seed's columns changed. Check it fails for the expected reason (the missing column, the wrong rows), not a typo or an unloaded seed. Show the user the failing run.
+
+## Green
+
+8. **Change the model**, no more than the test needs. No branching on the target: engine-specific SQL goes in a dispatched macro or a cross-database one such as `dbt.dateadd` (rule `engine-neutral-models`). No database or warehouse names in configs (rule `no-database-names`). List any new `env_var()` in `env.example` (rule `env-example`).
+9. **See it pass** with the same command; show the user. Then run `dbt build --target <target> --select <model>+`.
+10. **Run sqlfluff** on the changed files if the repo configures it (rule `sqlfluff`). With the `dbt` templater, only if `.sqlfluff` names your DuckDB target; otherwise tell the user and skip it.
+11. **Repeat** from step 4 for the next behaviour.
+
+## When not to use it
+
+- **No dbt model changes.**
+- **Engine or other Python code:** write a pytest test (see the lds.core.engine variant).
+- **Behaviour only Snowflake shows** (a Snowflake-only function, grants, a share): stop and tell the user what cannot be tested locally. Never point dbt, or anything else, at another target.

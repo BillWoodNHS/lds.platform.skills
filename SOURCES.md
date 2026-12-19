@@ -96,6 +96,18 @@ Changes, 2026-12-16 unless dated:
 - `agents/openai.yaml`: unchanged.
 - Added `LICENSE` (the upstream MIT licence) to meet the notice requirement.
 
+### tdd (guidance for `dbt-tdd`)
+
+| Field | Value |
+| --- | --- |
+| Upstream path | `skills/engineering/tdd/` |
+| Upstream commit consulted | `4cf254eb8ad1036500595515332f8b3030c25cce` (upstream `main` HEAD, 2026-12-15) |
+| Consulted on | 2026-12-19 |
+| Local path | `data-engineering/skills/dbt-tdd/` |
+| Status | Inspiration only |
+
+No upstream text was copied or closely adapted, so there is no `LICENSE` in the skill folder. `dbt-tdd` is written for dbt from scratch; from upstream it takes only the ideas of a red-then-green loop, one behaviour per cycle, the least code that passes, and expected values worked out independently of the code under test. Upstream's general material (seams agreed with the user, mocking, refactoring outside the loop, TypeScript examples) is not used.
+
 ### git-guardrails-claude-code (as `guardrails/hooks/git_guard.py`)
 
 | Field | Value |

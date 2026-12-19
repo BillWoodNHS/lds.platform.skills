@@ -11,6 +11,11 @@
       "name": "lds-core",
       "source": "./core",
       "description": "Team-agnostic skills: requirements, planning and repo setup."
+    },
+    {
+      "name": "lds-data-engineering",
+      "source": "./data-engineering",
+      "description": "Data engineering skills: test-first dbt model changes on local DuckDB with synthetic data."
     }
   ]
 }

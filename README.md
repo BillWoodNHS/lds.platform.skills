@@ -11,13 +11,12 @@ The rules are enforced by automation (hooks, settings and CI) wherever possible,
 | Folder | What it holds |
 | --- | --- |
 | `core/` | Plugin `lds-core`: team-agnostic skills for requirements, planning and repo setup |
+| `data-engineering/` | Plugin `lds-data-engineering`: skills for dbt repos |
 | `guardrails/` | Settings template, hooks and secrets scanning for consuming repos; see its [README](guardrails/README.md) |
 | `standards/` | The [dbt standards](standards/dbt.md) every LDS dbt repo follows, and [variants](standards/variants/) that add to them for one repo |
 | `templates/` | The `AGENTS.md` and `CLAUDE.md` sections a consuming repo adds: links to the standards, the safety rules and the definition of done; see its [README](templates/README.md) |
 | `docs/requirements/` | The PRD and the v0.1.0 plan |
 | `scripts/`, `tests/` | The checks CI runs on this repo, and a [synthetic dbt fixture](tests/fixtures/dbt_project/README.md) for testing hooks and skills |
-
-Other folders (`data-engineering/`) arrive with the tasks that need them.
 
 ### Skills
 
@@ -27,6 +26,7 @@ Other folders (`data-engineering/`) arrive with the tasks that need them.
 | `grilling` | `lds-core` | Interviews you, a round of questions at a time, until a plan has no open decisions |
 | `to-spec` | `lds-core` | Turns a change you have talked through into a spec in `docs/requirements/` and, if you ask, a GitHub issue. Run it yourself; an agent will not start it. |
 | `to-tickets` | `lds-core` | Splits a spec into small GitHub issues, each naming its test and the issues that block it, and creates them only once you approve the list. Run it yourself; an agent will not start it. |
+| `dbt-tdd` | `lds-data-engineering` | Changes a dbt model test-first on local DuckDB: synthetic input and expected output, a test that fails first, then the model change that makes it pass |
 
 ## Install
 
@@ -35,6 +35,7 @@ Full instructions, including the safety settings every consuming repo needs, com
 ```
 /plugin marketplace add BillWoodNHS/lds.platform.skills
 /plugin install lds-core@lds-platform-skills
+/plugin install lds-data-engineering@lds-platform-skills
 ```
 
 Skills do not make a repo safe on their own. Do not rely on this pre-release for that.

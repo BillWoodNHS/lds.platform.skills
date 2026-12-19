@@ -1,0 +1,8 @@
+{
+  "name": "lds-data-engineering",
+  "version": "0.0.0",
+  "description": "Data engineering skills for London Data Service dbt repos: test-first model changes on local DuckDB with synthetic data.",
+  "author": {
+    "name": "London Data Service, Data Engineering"
+  }
+}

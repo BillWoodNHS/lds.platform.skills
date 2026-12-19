@@ -17,3 +17,8 @@ models:
         description: SNOMED CT concept id (synthetic choice of real public codes).
       - name: clinical_date
         description: Date of the observation, when known.
+      - name: is_active
+        description: >
+          Whether the patient has an observation dated in the is_active_lookback_months up to
+          and including is_active_reference_date (vars in dbt_project.yml). Deleted observations
+          do not count. A synthetic rule for testing the dbt-tdd skill.
