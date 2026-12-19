@@ -19,6 +19,7 @@ models:
         description: Date of the observation, when known.
       - name: is_active
         description: >
-          Whether the patient has an observation dated in the is_active_lookback_months up to
-          and including is_active_reference_date (vars in dbt_project.yml). Deleted observations
-          do not count. A synthetic rule for testing the dbt-tdd skill.
+          Whether the patient has an observation dated after is_active_reference_date minus
+          is_active_lookback_months, up to and including the reference date (vars in
+          dbt_project.yml). Deleted observations do not count. A synthetic rule for testing the
+          dbt-tdd skill.
