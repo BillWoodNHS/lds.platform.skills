@@ -9,7 +9,7 @@ One behaviour per cycle, test first.
 
 1. **Read the standards** the repo's `AGENTS.md` links to (the LDS dbt standards and the repo's variant) and follow them. If it links to none, tell the user to run `setup-lds-repo`, then carry on.
 2. **Pick the target** (rule `local-duckdb`): one on the allow-list in `.claude/lds-guardrails.json` (`dev` if that file is missing) that the project's own `profiles.yml` shows is `type: duckdb`. Pass it as `--target` every time. If there is none, or the profile is only in `~/.dbt/` (never read it), stop and ask the user. Never try another target.
-3. **State the rule** in one sentence. If a value is undecided, never guess (rule `no-invented-values`): put a placeholder in `vars:`, list it in `docs/placeholders.md` with who confirms it, and add the question to `docs/open-questions.md`.
+3. **State the rule** in one sentence. If a value is undecided, never guess: follow rule `no-invented-values` (a `vars:` placeholder, `docs/placeholders.md`, `docs/open-questions.md`).
 
 ## Red
 
@@ -22,7 +22,7 @@ One behaviour per cycle, test first.
 
 8. **Change the model**, no more than the test needs. No branching on the target: engine-specific SQL goes in a dispatched macro or a cross-database one such as `dbt.dateadd` (rule `engine-neutral-models`). No database or warehouse names in configs (rule `no-database-names`). List any new `env_var()` in `env.example` (rule `env-example`).
 9. **See it pass** with the same command; show the user. Then run `dbt build --target <target> --select <model>+`.
-10. **Run sqlfluff** on the changed files, from the same folder, if the repo configures it (rule `sqlfluff`). With the `dbt` templater, only if its config sets your DuckDB `target` and no `profile` or `profiles_dir`; otherwise tell the user and skip it.
+10. **Run sqlfluff** on the changed files, from the same folder, if the repo configures it (rule `sqlfluff`). With the `dbt` templater, only if its config sets your DuckDB `target`, no other `profile`, and `profiles_dir` to the folder whose `profiles.yml` you checked; otherwise tell the user and skip it.
 11. **Repeat** from step 4 for the next behaviour.
 
 ## When not to use it
