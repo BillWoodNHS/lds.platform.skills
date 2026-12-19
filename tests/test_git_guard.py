@@ -245,6 +245,15 @@ OUTSIDE_SANDBOX_ALLOW = [
     "gh pr review 34 --comment -b 'One question'",
     "gh pr review 34 -r -b 'Please fix the test'",
     "gh issue view 7",
+    "git commit --amend -m \"$(cat <<'EOF'\nTitle\nEOF\n)\"",
+    "git commit -am \"$(cat <<'EOF'\nTitle\nEOF\n)\"",
+    "git commit --message=\"$(cat <<'EOF'\nTitle\nEOF\n)\"",
+    "gh pr create --draft --title x --body \"$(cat <<'EOF'\nBody\nEOF\n)\"",
+    "gh pr comment 57 --body \"$(cat <<'EOF'\nBody\nEOF\n)\"",
+    "gh api repos/o/r/issues/1/comments -f body=\"$(cat <<'EOF'\nBody\nEOF\n)\"",
+    "gh api repos/{owner}/{repo}/pulls?per_page=100",
+    "git commit -m 'Costs $5 and {a,b}'",
+    "git push origin feature/x \\\n  --set-upstream",
     "gh api repos/o/r/pulls/34",
     "gh api repos/o/r/pulls/34/merge",
     "gh api -X GET repos/o/r/issues -f state=open",
@@ -522,6 +531,24 @@ RUNS_ALONE_BLOCK = [
     ("$(echo git) push origin feature/x", "variable"),
     # a `<<WORD` that never ends could hide the lines after it
     ("git commit -m 'Explain <<EOF'\ngit push origin feature/x", "parsed"),
+    # expansions inside a word change what git or gh receives
+    ("git push --forc${X:-e} origin feature/x", "$ expansions"),
+    ("git push origin HEAD:ma${X:-in}", "$ expansions"),
+    ("git push origin HEAD:ma$'\\x69'n", "$ expansions"),
+    ("git push origin feature/x$X", "$ expansions"),
+    ("git commit -m \"Fix $HOME\"", "$ expansions"),
+    ("git push origin HEAD:{main,x}", "brace expansion"),
+    ("git push {--force,} origin feature/x", "brace expansion"),
+    ("gh api repos/o/r/pulls/{1..3}", "brace expansion"),
+    # the here-document substitution only as message text, never as an option, refspec or file
+    ("git push origin \"$(cat <<'EOF'\n+main\nEOF\n)\"", "only as the text"),
+    ("git commit \"$(cat <<'EOF'\n--file=/tmp/x\nEOF\n)\"", "only as the text"),
+    ("git commit --author -m \"$(cat <<'EOF'\n--file=/tmp/x\nEOF\n)\"", "only as the text"),
+    ("git commit -m -m \"$(cat <<'EOF'\n--file=/tmp/x\nEOF\n)\"", "only as the text"),
+    ("git commit -F \"$(cat <<'EOF'\n/tmp/x\nEOF\n)\"", "cannot tell"),
+    ("gh api repos/o/r/issues/1/comments -F \"$(cat <<'EOF'\nbody=@/tmp/x\nEOF\n)\"", "only as the text"),
+    ("gh api repos/o/r/issues/1/comments -f \"$(cat <<'EOF'\nbody=x\nEOF\n)\"", "only as the text"),
+    ("gh pr comment 5 --body-file \"$(cat <<'EOF'\n/tmp/x\nEOF\n)\"", "cannot tell"),
 ]
 
 RUNS_ALONE_ALLOW = [
@@ -576,6 +603,50 @@ class RunsAloneTests(unittest.TestCase):
                         "@'\nBody\n'@ | gh api repos/o/r/issues --input -"):
             with self.subTest(command=command):
                 self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+
+    def test_powershell_quoting_is_read_as_powershell_reads_it(self):
+        # PowerShell has no here-documents, treats curly quotes and en dashes as quotes and dashes,
+        # and turns {x}, a,b and @x into script blocks, arrays and splats.
+        check = lambda c: git_guard.check_command(c, lambda d: "feature/x", no_alias, powershell=True)  # noqa: E731
+        for command in ("echo '<<EOF'\ngit push --force origin main\nEOF",
+                        "git push origin \u2018feature/x:main\u2019",
+                        "git push \u2013\u2013force origin feature/x",
+                        "git push origin {main}",
+                        "git push origin feature/x,main",
+                        "git push origin @refs",
+                        "git commit -m \"Fix $env:USERNAME\"",
+                        "git commit -m \"$(cat <<'EOF'\nTitle\nEOF\n)\""):
+            with self.subTest(command=command):
+                self.assertIsNotNone(check(command))
+        for command in ("git commit -m 'Explain the change'", "git push -u origin feature/x",
+                        "gh api repos/o/r/pulls/34 --jq .body", "git commit -m 'Explain `git_guard.py`'"):
+            with self.subTest(command=command):
+                self.assertIsNone(check(command))
+
+    def test_a_line_continuation_joins_the_lines(self):
+        for command in ("git reset \\\n--hard", "git push origin feature/x \\\n--force"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+
+    def test_a_glob_that_matches_files_is_blocked(self):
+        # The shell replaces an unquoted glob with the files it matches: here a file named --force.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "--force").write_text("")
+            old_cwd, old_env = os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR")
+            os.environ["CLAUDE_PROJECT_DIR"] = tmp
+            try:
+                os.chdir(tmp)
+                reason = git_guard.check_command("git push origin feature/x --forc?", lambda d: "feature/x", no_alias)
+                self.assertIn("matches files", reason)
+                # Quoted, or matching nothing, it is left as it is.
+                for command in ("git commit -m 'Why --forc?'", "git push origin feature/x?"):
+                    self.assertIsNone(git_guard.check_command(command, lambda d: "feature/x", no_alias), command)
+            finally:
+                os.chdir(old_cwd)
+                if old_env is None:
+                    os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                else:
+                    os.environ["CLAUDE_PROJECT_DIR"] = old_env
 
     def test_options_before_an_aliased_subcommand_are_blocked(self):
         # git runs an alias with the options given before it, so `-c` reaches the push.

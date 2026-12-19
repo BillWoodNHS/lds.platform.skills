@@ -65,6 +65,29 @@ class HereDocumentTests(unittest.TestCase):
 
 
 class PrefixTests(unittest.TestCase):
+    def test_expansions_outside_single_quotes(self):
+        kinds = lambda c, ps=False: [k for k, _ in shell_parse.expansions(c, ps)[0]]  # noqa: E731
+        self.assertEqual(kinds("git push --forc${X:-e}"), ["parameter"])
+        self.assertEqual(kinds("git push HEAD:ma$'\\x69'n"), ["parameter"])
+        self.assertEqual(kinds('git commit -m "Fix $HOME"'), ["parameter"])
+        self.assertEqual(kinds("git commit -m 'Costs $5 and `x`'"), [])
+        self.assertEqual(kinds('git commit -m "Costs 5$"'), [])
+        self.assertEqual(kinds("git commit -m \"$(cat <<'EOF'\n$(x) ${y}\nEOF\n)\""), ["substitution"])
+        self.assertEqual(kinds('git commit -m "a`nb"', True), ["escape"])
+
+    def test_unquoted_text_masks_quotes(self):
+        self.assertEqual(shell_parse.expansions("git push 'a,b' {c,d}")[1], "git push _____ {c,d}")
+
+    def test_line_continuation_joins_lines(self):
+        self.assertEqual(shell_parse.tokenise("git reset \\\n--hard"), ["git", "reset", "--hard"])
+        # An escaped backslash before the new line does not join them.
+        self.assertIn(";", shell_parse.tokenise("echo a\\\\\ngit reset --hard"))
+
+    def test_powershell_has_no_here_documents_or_backslash_escapes(self):
+        commands = [argv for _env, argv in shell_parse.iter_commands("echo '<<EOF'\ngit push -f\nEOF", powershell=True)]
+        self.assertIn(["git", "push", "-f"], commands)
+        self.assertEqual(shell_parse.tokenise("git commit -F C:\\x\\m.txt", True), ["git", "commit", "-F", "C:\\x\\m.txt"])
+
     def test_wrapper_option_values_are_skipped(self):
         cases = {
             "nice -n 10 git push": ["git", "push"],
