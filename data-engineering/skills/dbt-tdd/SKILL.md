@@ -7,7 +7,7 @@ One behaviour per cycle, test first.
 
 ## Before you start
 
-1. **Read the standards** the repo's `AGENTS.md` links to (the LDS dbt standards and the repo's variant) and follow them. If it links to none, tell the user to run `setup-lds-repo`, then carry on.
+1. **Follow the standards** the repo's `AGENTS.md` links to (the LDS dbt standards and the repo's variant). If it links to none, tell the user to run `setup-lds-repo`, then carry on.
 2. **Pick the target** (rule `local-duckdb`): one on the allow-list in `.claude/lds-guardrails.json` (`dev` if that file is missing) that the project's own `profiles.yml` shows is `type: duckdb`. Pass it as `--target` every time. If there is none, or the profile is only in `~/.dbt/` (never read it), stop and ask the user. Never try another target.
 3. **State the rule** in one sentence. If a value is undecided, never guess: follow rule `no-invented-values` (a `vars:` placeholder, `docs/placeholders.md`, `docs/open-questions.md`).
 
@@ -15,8 +15,8 @@ One behaviour per cycle, test first.
 
 4. **Write the synthetic input** seed (rule `synthetic-data`): made-up identifiers only. Include rows on and each side of every boundary, and nulls.
 5. **Write the expected output** seed in `seeds/expected/`, worked out by hand, never by running the model.
-6. **Write the test** (rule `test-first`): a singular test returning any row the model and expected seed do not share, or a dbt unit test. Extend an existing one.
-7. **See it fail.** From the dbt project's folder, run `dbt build --target <target> --select +<test>` (for a unit test, `+<model>`), adding `--full-refresh` if a seed's columns changed. Check it fails for the expected reason (a missing column, wrong rows), not a typo or unloaded seed. Show the user the failing run.
+6. **Write the test** (rule `test-first`): a singular test returning any row the model and expected seed do not share, and one when their row counts differ (`except` ignores duplicates), or a dbt unit test. Extend an existing one.
+7. **See it fail.** From the dbt project's folder, run `dbt build --target <target> --select +<test>` (for a unit test, `+<model>`), adding `--full-refresh` if a seed's columns changed. Check it fails for the expected reason (a missing column, wrong rows), not a typo or unloaded seed. Show the user.
 
 ## Green
 
