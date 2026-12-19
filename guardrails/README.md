@@ -18,9 +18,9 @@ Hooks, settings and secrets scanning that consuming repos commit, so the safe st
 
 | Layer | Stops | Platforms |
 | --- | --- | --- |
-| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml`, `~/.ssh` or a `.env`, `.env.*`, `.envrc` or `*.key` file anywhere in the project, whatever the command looks like; shell writes to `.claude/`, `.git/hooks`, `.git/config` and the gitleaks files | macOS, Linux, WSL2. **Not native Windows** (see below) |
-| **Hooks** | The specific git, gh and dbt commands above, with a clear reason | Everywhere, for the Bash and PowerShell tools |
-| **Deny rules** (`permissions.deny`) | Reading credential files (including `.env`, `.env.*`, `.envrc` and `*.key` in any folder) with Claude's tools or simple shell reads such as `cat`; `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
+| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml`, `~/.ssh` or a `.env`, `.env.*`, `.envrc`, `*.p8`, `*.pem` or `*.key` file anywhere in the project, whatever the command looks like; shell writes to `.claude/`, `.git/hooks`, `.git/config` and the gitleaks files | macOS, Linux, WSL2. **Not native Windows** (see below) |
+| **Hooks** | The specific git, gh and dbt commands above, with a clear reason | Everywhere, for the Bash tool, and for the PowerShell tool as a second layer should its deny rule be removed |
+| **Deny rules** (`permissions.deny`) | Reading credential files (including `.env`, `.env.*`, `.envrc`, `*.p8`, `*.pem` and `*.key` in any folder) with Claude's tools or simple shell reads such as `cat`; the whole PowerShell tool (see [Windows](#windows)); `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
 | **gitleaks** | Secrets in commits, at commit time and in CI | Everywhere |
 
 `failIfUnavailable: true` makes Claude Code refuse to start when the sandbox cannot run, instead of quietly running commands without it. `allowUnsandboxedCommands: false` stops an agent asking to run a command outside it.
@@ -34,7 +34,7 @@ Agents may not read `.env` or `.env.*` in any folder of the project: the root, a
 - The deny rules `Read(**/.env)` and `Read(**/.env.*)`. Claude Code reads these with gitignore syntax relative to the folder Claude Code was started in, so `**/` matches that folder and every folder below it ([Claude Code permissions](https://code.claude.com/docs/en/permissions)). They cover Claude's Read tool and the shell reads Claude Code recognises, such as `cat`, `head` and `tail`.
 - `./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`, where `./` means the project root ([sandbox paths](https://code.claude.com/docs/en/settings-reference)). These also stop sandboxed commands the deny rules cannot see, such as `grep -r` or a Python script. They do not cover the commands that run outside the sandbox; for those, `git_guard.py` refuses credential files as input (see below).
 
-`.envrc` (direnv's file, which often holds secrets) and `*.key` are denied in the same way, with `Read(**/.envrc)`, `Read(**/*.key)`, `./**/.envrc` and `./**/*.key`.
+`.envrc` (direnv's file, which often holds secrets) and the private-key files `*.p8`, `*.pem` and `*.key` are denied in the same way, with `Read(**/.envrc)`, `Read(**/*.p8)`, `Read(**/*.pem)`, `Read(**/*.key)`, `./**/.envrc`, `./**/*.p8`, `./**/*.pem` and `./**/*.key` (PRD 5.2.4). Every `Read(...)` deny rule has a `denyRead` entry, and a test fails if the two lists drift apart. The sandbox entries start with `./` on purpose: on Linux and WSL2 a wildcard in `denyRead` "works only after the first directory name of the entry's full path", and the documentation's own example is that `/**/*.pem` "covers nothing" ([where wildcards work in sandbox paths](https://code.claude.com/docs/en/settings-reference)). `./` resolves to the project root, so the wildcard comes after its first directory name.
 
 `.env.*` covers `.env.example` too, and Claude Code cannot allow one file back once a deny rule matches. That is why each dbt project commits `env.example`, with no leading dot (rule `env-example` in [`standards/dbt.md`](../standards/dbt.md)): it stays readable.
 
@@ -83,13 +83,18 @@ There is no allow list for `git -c`. The Claude Code documentation says an `excl
 
 The documentation says a call leaves the sandbox only when `excludedCommands` covers every command in it, and that a `cd`, a redirection other than a file-descriptor copy, a substitution, a subshell and a command name from a variable keep it sandboxed ([`sandbox.excludedCommands`](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands)). It does not say how a variable prefix is treated. The hook does not rely on any of this: it blocks all these forms, so a change in Claude Code's matching cannot open a gap.
 
+### Known limits
+
+- **Quoted here-document markers** (#59). In Bash, a `<<WORD` inside quotes, with a later line equal to `WORD`, still hides the lines between from `shell_parse.py`, which cannot see quoting across lines. Under the rules above such a command is multi-line, so it is blocked when the visible part holds a command that runs outside the sandbox; per the documentation it stays sandboxed anyway.
+- **Expansions in sandboxed git commands** (#60). The `$` expansion, brace expansion and glob checks above apply only to commands that run outside the sandbox. In commands that stay sandboxed, forms such as `git reset --ha${X:-rd}` or `git push --forc{e,}` behind a `cd` still get past the force-push and reset checks. The sandbox, not the hook, is the boundary for those commands.
+
 ## Windows
 
 Developers use Windows laptops, so three things matter:
 
 1. **The sandbox does not run on native Windows.** The Claude Code documentation lists macOS, Linux and WSL2. With this template, Claude Code started on native Windows **refuses to start** (`failIfUnavailable: true`). Run Claude Code inside WSL2, with `bubblewrap` and `socat` installed there (`sudo apt-get install bubblewrap socat`). Requiring WSL2 is the agreed default (PRD 5.5). It is reversible: setting `failIfUnavailable` to `false` would let native Windows run with only the hooks, deny rules and gitleaks.
 2. **Hooks need Git for Windows and Python 3.** Claude Code runs hook commands in Git Bash on Windows; each hook's command finds `python3`, `python` or `py`. If Python is missing, or a hook crashes, the command is **blocked**, not let through.
-3. **Both tools are hooked.** On Windows Claude Code can run commands with a PowerShell tool as well as Bash; the hooks and the `snowsql`, `gh` and `git push` deny rules cover both.
+3. **The PowerShell tool is denied.** Claude Code runs in WSL2 (PRD 5.5), where it uses the Bash tool, so the PowerShell tool has no legitimate use; it is opt-in on Linux and WSL and on by default on native Windows ([tools reference](https://code.claude.com/docs/en/tools-reference)). The template denies it with the bare rule `"PowerShell"`: "To match all uses of a tool, use only the tool name without parentheses", and "As a deny rule, both forms remove the tool from Claude's context"; "a bare `PowerShell` or `PowerShell(*)` matches every command" ([permissions](https://code.claude.com/docs/en/permissions)). A deny rule cannot be overridden by an allow rule at any level. The hooks cannot follow PowerShell forms such as dot-sourcing (`. git push …`), `iex '…'`, `Start-Process` and `cmd /c`, so the deny rule is the layer that counts. The hooks and the `PowerShell(...)` deny rules for `snowsql`, `gh` and `git push` stay as a second layer. This is reversible: if PRD 5.5 changes to allow native Windows, remove the one `"PowerShell"` deny rule (and set `failIfUnavailable` to `false`, as above).
 
 ## dbt target allow-list
 
