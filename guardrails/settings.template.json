@@ -4,8 +4,10 @@
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.*)",
+      "Read(**/.envrc)",
       "Read(**/*.p8)",
       "Read(**/*.pem)",
+      "Read(**/*.key)",
       "Read(~/.snowflake/**)",
       "Read(~/.dbt/profiles.yml)",
       "Read(~/.ssh/**)",
@@ -106,7 +108,9 @@
         "~/.dbt/profiles.yml",
         "~/.ssh",
         "./**/.env",
-        "./**/.env.*"
+        "./**/.env.*",
+        "./**/.envrc",
+        "./**/*.key"
       ],
       "denyWrite": [
         "./.claude",

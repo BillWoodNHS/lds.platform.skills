@@ -131,7 +131,7 @@ class EnvFileDenyTests(unittest.TestCase):
               "dbt/projects/lds_core/.env", "dbt/projects/lds_core/.env.dev",
               "a/b/c/d/.env")
     READABLE = ("env.example", "transform/env.example", "dbt/projects/lds_core/env.example",
-                "transform/dbt_project.yml", "transform/.envrc", "transform/my.env.yml",
+                "transform/dbt_project.yml", "transform/my.env.yml",
                 ".environment", "README.md")
 
     def test_matcher_follows_the_documented_examples(self):
@@ -161,6 +161,21 @@ class EnvFileDenyTests(unittest.TestCase):
             for path in self.READABLE:
                 with self.subTest(path=path, patterns=patterns):
                     self.assertFalse(denied(path, patterns))
+
+    def test_envrc_and_key_files_are_denied_in_every_folder(self):
+        # Issue #55: direnv's .envrc often holds secrets, and *.key is a private key. The hook blocks
+        # them as git and gh input too, so the template and git_guard.CREDENTIAL_FILES agree.
+        deny = load()["permissions"]["deny"]
+        self.assertIn("Read(**/.envrc)", deny)
+        self.assertIn("Read(**/*.key)", deny)
+        for patterns in (project_read_patterns(), load()["sandbox"]["filesystem"]["denyRead"]):
+            for path in (".envrc", "transform/.envrc", "dbt/projects/lds_core/.envrc",
+                         "rsa_example.key", "certs/example.key"):
+                with self.subTest(path=path, patterns=patterns):
+                    self.assertTrue(denied(path, patterns))
+            for path in ("envrc.example", "transform/keys.md", "docs/keyboard.md"):
+                with self.subTest(path=path, patterns=patterns):
+                    self.assertFalse(denied(path, [p for p in patterns if not p.startswith("~")]))
 
     def test_gitignore_keeps_env_files_out_and_env_example_in(self):
         lines = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()

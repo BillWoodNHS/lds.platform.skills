@@ -9,7 +9,7 @@ Hooks, settings and secrets scanning that consuming repos commit, so the safe st
 | [`settings.template.json`](settings.template.json) | `.claude/settings.json` (merged with any existing settings) | Deny rules, the two hooks, and the sandbox |
 | [`hooks/git_guard.py`](hooks/git_guard.py) | `.claude/hooks/git_guard.py` | Blocks force-push in any form, deleting remote branches, pushing to `main` or `master` (including a plain `git push` from them), `reset --hard`, `clean -f`, `branch -D`/`-M`, `checkout .`, `checkout -f` and `restore .` |
 | [`hooks/dbt_guard.py`](hooks/dbt_guard.py) | `.claude/hooks/dbt_guard.py` | Blocks dbt against anything but an allow-listed **local DuckDB** target (read from `profiles.yml`, so a Snowflake target called `dev` is still blocked), the Snowflake CLIs `snow` and `snowsql`, and `python -c` that imports the Snowflake connector or Snowpark |
-| [`hooks/shell_parse.py`](hooks/shell_parse.py) | `.claude/hooks/shell_parse.py` | Shared by both hooks: turns a command into the simple commands it would run (following `&&`, `bash -c`, `eval`, `$(...)` and backticks, and ignoring here-document bodies) |
+| [`hooks/shell_parse.py`](hooks/shell_parse.py) | `.claude/hooks/shell_parse.py` | Shared by both hooks: turns a command into the simple commands it would run (following `&&`, `bash -c`, `eval`, `$(...)`, backticks and wrappers such as `timeout`, and ignoring here-document bodies), and reports redirections and the substitutions the shell would run |
 | [`gitleaks.toml`](gitleaks.toml) | `.gitleaks.toml` | gitleaks' default rules, plus passwords and passphrases written into YAML instead of `{{ env_var() }}`; hashed keys in SQL are not flagged |
 | [`pre-commit-gitleaks.yaml`](pre-commit-gitleaks.yaml) | an entry in `.pre-commit-config.yaml` | Blocks a commit that adds a secret |
 | [`workflows/secrets-scan.yml`](workflows/secrets-scan.yml) | `.github/workflows/secrets-scan.yml` | Scans each PR's commits in CI with a pinned, checksum-verified gitleaks; no third-party action or licence key |
@@ -18,9 +18,9 @@ Hooks, settings and secrets scanning that consuming repos commit, so the safe st
 
 | Layer | Stops | Platforms |
 | --- | --- | --- |
-| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml`, `~/.ssh` or a `.env` or `.env.*` file anywhere in the project, whatever the command looks like; shell writes to `.claude/`, `.git/hooks`, `.git/config` and the gitleaks files | macOS, Linux, WSL2. **Not native Windows** (see below) |
+| **Sandbox** (`sandbox` in the settings) | Any command reaching `*.snowflakecomputing.com` or `*.snowflake.com`, and reading `~/.snowflake`, `~/.dbt/profiles.yml`, `~/.ssh` or a `.env`, `.env.*`, `.envrc` or `*.key` file anywhere in the project, whatever the command looks like; shell writes to `.claude/`, `.git/hooks`, `.git/config` and the gitleaks files | macOS, Linux, WSL2. **Not native Windows** (see below) |
 | **Hooks** | The specific git, gh and dbt commands above, with a clear reason | Everywhere, for the Bash and PowerShell tools |
-| **Deny rules** (`permissions.deny`) | Reading credential files (including `.env` and `.env.*` in any folder) with Claude's tools or simple shell reads such as `cat`; `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
+| **Deny rules** (`permissions.deny`) | Reading credential files (including `.env`, `.env.*`, `.envrc` and `*.key` in any folder) with Claude's tools or simple shell reads such as `cat`; `snowsql`; merging or approving PRs with `gh`; editing `.claude/`, `.gitleaks.toml`, `.pre-commit-config.yaml` and the secrets-scan workflow | Everywhere |
 | **gitleaks** | Secrets in commits, at commit time and in CI | Everywhere |
 
 `failIfUnavailable: true` makes Claude Code refuse to start when the sandbox cannot run, instead of quietly running commands without it. `allowUnsandboxedCommands: false` stops an agent asking to run a command outside it.
@@ -33,6 +33,8 @@ Agents may not read `.env` or `.env.*` in any folder of the project: the root, a
 
 - The deny rules `Read(**/.env)` and `Read(**/.env.*)`. Claude Code reads these with gitignore syntax relative to the folder Claude Code was started in, so `**/` matches that folder and every folder below it ([Claude Code permissions](https://code.claude.com/docs/en/permissions)). They cover Claude's Read tool and the shell reads Claude Code recognises, such as `cat`, `head` and `tail`.
 - `./**/.env` and `./**/.env.*` in `sandbox.filesystem.denyRead`, where `./` means the project root ([sandbox paths](https://code.claude.com/docs/en/settings-reference)). These also stop sandboxed commands the deny rules cannot see, such as `grep -r` or a Python script. They do not cover the commands that run outside the sandbox; for those, `git_guard.py` refuses credential files as input (see below).
+
+`.envrc` (direnv's file, which often holds secrets) and `*.key` are denied in the same way, with `Read(**/.envrc)`, `Read(**/*.key)`, `./**/.envrc` and `./**/*.key`.
 
 `.env.*` covers `.env.example` too, and Claude Code cannot allow one file back once a deny rule matches. That is why each dbt project commits `env.example`, with no leading dot (rule `env-example` in [`standards/dbt.md`](../standards/dbt.md)): it stays readable.
 
@@ -54,13 +56,30 @@ An excluded command has none of the sandbox's limits, so `git_guard.py` checks e
 - force-pushing, deleting remote branches and pushing to `main` or `master`;
 - git options that run a local program: `--upload-pack`, `--receive-pack`, `--exec`, remote helpers (`helper::address`) and `--recurse-submodules`;
 - reading a file from outside the project or the temporary folder: `git commit -F`, `--template` and `--pathspec-from-file`, `gh … --body-file`, and `gh api -F field=@file` or `--input`;
-- reading a credential file, even one inside the project: `.env` and `.env.*` in any folder (not `env.example`), `*.p8`, `*.pem`, `*.key`, and anything under `~/.snowflake`, `~/.ssh` or at `~/.dbt/profiles.yml`. This applies to the same options, with `--body-file` checked in every `gh` subcommand, and to a link that points at such a file. A relative path is read from the folder that `git -C` or an earlier `cd` in the same command names. A file with other hard links is blocked, because its name does not show what it is. The list is `CREDENTIAL_FILES` in `git_guard.py`; it holds every `Read(...)` deny rule in the template, plus `*.key`, and a test fails if the two drift apart. When the hook cannot tell which file a path names (a variable, a wildcard such as `.e*`, or `~user`), it blocks;
+- reading a credential file, even one inside the project: `.env`, `.env.*` and `.envrc` in any folder (not `env.example`), `*.p8`, `*.pem`, `*.key`, and anything under `~/.snowflake`, `~/.ssh` or at `~/.dbt/profiles.yml`. This applies to the same options, with `--body-file` checked in every `gh` subcommand, and to a link that points at such a file. A relative path is read from the folder that `git -C` or an earlier `cd` in the same command names. A file with other hard links is blocked, because its name does not show what it is. The list is `CREDENTIAL_FILES` in `git_guard.py`; it holds exactly the template's `Read(...)` deny rules, and a test fails if the two drift apart. When the hook cannot tell which file a path names (a variable, a wildcard such as `.e*`, or `~user`), it blocks;
 - `gh pr merge`, approving a PR (`gh pr review -a` or `--approve`, or an `APPROVE` review through `gh api`), `gh alias`, `gh extension` and `gh auth` other than `status`;
 - `gh api` calls other than reads and a short list of PR and issue writes (`GH_API_WRITES` in `git_guard.py`), so no merges, code pushes, settings changes or GraphQL. `--hostname`, `--verbose`, full URLs and method-override headers are blocked too.
 
 Because `git commit` runs `.git/hooks` and reads `.git/config` outside the sandbox, sandboxed commands may not write to either (`sandbox.filesystem.denyWrite`). A sandboxed `git config`, `git remote add` or `git branch --set-upstream-to` therefore fails; `git push -u` still sets the upstream, because it runs outside the sandbox. `.claude/` and the gitleaks files are write-protected in the same way, so a shell command cannot change them either.
 
-Agents must run these commands plainly from the repo root. A `cd … &&` prefix, `git -C` or an environment-variable prefix stops the command matching, so it stays in the sandbox, where it fails.
+### Run them plainly, on their own
+
+Agents must run these commands plainly, on their own, from the repo root: `git commit -m …`, `git commit -F docs/msg.txt`, `git push -u origin <branch>`, `gh api … -F body=@/tmp/body.md`. `git_guard.py` blocks every other form of a command in `excludedCommands` (`OUTSIDE_SANDBOX` in the hook; a test keeps the two lists the same), because outside the sandbox each could read any file or run any program:
+
+| Form | Example | Why |
+| --- | --- | --- |
+| Redirection | `git commit -F - < .env`, `<<EOF`, `<<<`, `> log`, `2>/dev/null`, PowerShell `*> log` | Feeds a file to git or gh, or writes one. Only a copy of a file descriptor such as `2>&1` is allowed |
+| git options before the subcommand | `git -c core.sshCommand=… push`, `--config-env`, `-C dir`, `--git-dir`, `--exec-path`, `--no-pager` | `-c` and `--config-env` can name a program (`core.sshCommand`, `core.hooksPath`, `core.fsmonitor`, `credential.helper`, `gpg.program`, `core.pager`) or a file (`include.path`, `commit.template`); `-C` and `--git-dir` use another repository's settings and hooks |
+| gh options before the subcommand | `gh -R o/r pr view 34` | Write `gh pr view 34 -R o/r` |
+| Variable prefix or wrapper | `GIT_SSH_COMMAND=… git push`, `GIT_CONFIG_*`, `GH_TOKEN=…`, `env`, `sudo`, `timeout`, `nice` | Variables do what `-c` does; wrappers hide them |
+| Chained, piped or nested | `ln -s .env b.md && git commit -F b.md`, `cat .env \| git commit -F -`, `cd x && …`, `(…)`, `bash -c`, `eval` | The hook checks before the other command runs, so it cannot see what that command changes |
+| `$(...)` or backticks | `git commit -m "$(cat .env)"` | Runs a command outside the sandbox. The one exception is a message from a quoted here-document, `git commit -m "$(cat <<'EOF' … EOF)"`, whose body the shell does not expand |
+| A word that is only a variable | `git push origin $BRANCH`, `$GIT push` | The hook cannot tell what it holds |
+| Another folder | `git commit` after `cd sub` in an earlier command | The shell's folder carries over between commands; a repository in a subfolder has its own hooks |
+
+There is no allow list for `git -c`. The Claude Code documentation says an `excludedCommands` entry uses `Bash(...)` rule syntax, and that `Bash(git push *)` does not match `git -c push.default=current push origin main` ([permissions](https://code.claude.com/docs/en/permissions)), so `git -c user.name=x commit` stays in the sandbox anyway; an allow list would add risk for no use. Commands that stay in the sandbox, such as `git -c color.ui=always status` or `cd transform && dbt build`, are unaffected.
+
+The documentation says a call leaves the sandbox only when `excludedCommands` covers every command in it, and that a `cd`, a redirection other than a file-descriptor copy, a substitution, a subshell and a command name from a variable keep it sandboxed ([`sandbox.excludedCommands`](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands)). It does not say how a variable prefix is treated. The hook does not rely on any of this: it blocks all these forms, so a change in Claude Code's matching cannot open a gap.
 
 ## Windows
 
