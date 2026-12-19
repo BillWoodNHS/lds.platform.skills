@@ -17,6 +17,9 @@ Blocks, in any Bash command an agent runs:
     `gh extension`, `gh auth` other than `status`, body files outside the
     project, and `gh api` calls other than reads and a short list of PR and
     issue writes (GH_API_WRITES)
+  - git and gh options that read a credential file (CREDENTIAL_FILES), even
+    one inside the project, such as `commit -F .env` or `--body-file a/.env.local`;
+    relative paths are read from the folder `git -C` or an earlier `cd` names
 
 Normal pushes to feature branches are allowed. The command is tokenised, not
 matched as text, so `git -C dir push`, extra spaces, chained commands,
@@ -32,9 +35,11 @@ Adapted from the idea in mattpocock/skills, skills/misc/git-guardrails-claude-co
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -49,6 +54,13 @@ GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "-
 WHOLE_TREE = {".", ":/", ":/.", "*", "./"}
 # git options that make push, fetch or pull run a local program.
 RUNS_PROGRAM = ("--upload-pack", "--receive-pack", "--exec")
+# Files git and gh may never read, written as the settings template's Read deny rules
+# (tests/test_git_guard.py checks that every one of those is here). `**/` means in any folder.
+CREDENTIAL_FILES = ("**/.env", "**/.env.*", "**/*.p8", "**/*.pem", "**/*.key",
+                    "~/.snowflake/**", "~/.dbt/profiles.yml", "~/.ssh/**")
+# Commands that change the working directory, and the mark for one the hook cannot tell.
+CHANGES_DIR = {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location", "pop-location"}
+UNKNOWN_DIR = "\0"
 
 # The gh api writes that are allowed, as (method, endpoint). Any other call that is not a read is blocked.
 _REPO = r"repos/[^/]+/[^/]+"
@@ -127,6 +139,65 @@ def file_outside_project(path: str) -> Optional[str]:
     return f"reading '{path}' from outside the project is not allowed, because this command runs outside the sandbox"
 
 
+def credential_file(path: str) -> Optional[str]:
+    """Why git or gh may not read this file because it is, or is in, a credential location, or None.
+
+    Checks the path as written and after following links. Blocks when it cannot tell which file is meant.
+    """
+    if path == "-":
+        return None
+    unknown = f"cannot tell which file '{path}' is"
+    if any(c in path for c in "$`*?[{") or os.path.expanduser(path).startswith("~"):
+        return unknown
+    try:
+        given = os.path.abspath(os.path.expanduser(path))
+        candidates = {given, os.path.realpath(given)}
+        info = os.stat(given) if os.path.exists(given) else None
+    except (OSError, ValueError):
+        return unknown
+    if info and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return f"'{path}' has other hard links, so the hook cannot tell which file it is"
+    for candidate in candidates:
+        # Windows ignores dots and spaces at the end of a name, so `.env.` and `.env ` open `.env`.
+        parts = [part.lower().rstrip(". ") for part in re.split(r"[\\/]", candidate) if part]
+        for pattern in CREDENTIAL_FILES:
+            if pattern.startswith("**/"):
+                hit = any(fnmatch.fnmatchcase(part, pattern[3:].lower()) for part in parts)
+            else:
+                root = os.path.normcase(os.path.realpath(os.path.expanduser(pattern.removesuffix("/**"))))
+                try:
+                    hit = os.path.commonpath([os.path.normcase(candidate), root]) == root
+                except ValueError:  # different drives on Windows
+                    hit = False
+            if hit:
+                return f"'{path}' is a credential file ({pattern}); git and gh may not read it"
+    return None
+
+
+def join_dir(base: Optional[str], path: str) -> str:
+    """path as seen from base (None: the working directory; UNKNOWN_DIR: a directory the hook cannot tell)."""
+    if base is None or path == "-" or os.path.isabs(os.path.expanduser(path)):
+        return path
+    return UNKNOWN_DIR if base == UNKNOWN_DIR else os.path.join(base, path)
+
+
+def changed_dir(args: list[str], base: Optional[str]) -> str:
+    """The working directory after `cd args` (or pushd, Set-Location), or UNKNOWN_DIR."""
+    targets = [a for a in args if not a.startswith("-")]
+    if len(targets) != 1 or "$" in targets[0] or "`" in targets[0]:
+        return UNKNOWN_DIR
+    new = join_dir(base, targets[0])
+    return new if new != UNKNOWN_DIR and os.path.isdir(os.path.expanduser(new)) else UNKNOWN_DIR
+
+
+def input_file_reason(path: str, base: Optional[str] = None) -> Optional[str]:
+    """Why a git or gh option may not read this file, or None. base is the folder relative paths start from."""
+    path = join_dir(base, path)
+    if path == UNKNOWN_DIR:
+        return "cannot tell which file a relative path names after `cd` or `git -C`; give the full path"
+    return file_outside_project(path) or credential_file(path)
+
+
 def flag_values(args: list[str], short: Optional[str], longs: tuple[str, ...]) -> list[str]:
     """Every value given to a flag: `--long v`, `--long=v`, `-s v`, `-sv`, or a cluster such as `-qs v`."""
     values = []
@@ -164,12 +235,12 @@ def check_remote_options(args: list[str]) -> Optional[str]:
     return None
 
 
-def check_commit(args: list[str]) -> Optional[str]:
+def check_commit(args: list[str], base: Optional[str] = None) -> Optional[str]:
     """git commit runs outside the sandbox, so the files it reads must be in the project."""
     paths = flag_values(args, "F", ("--file",)) + flag_values(args, "t", ("--template",))
     paths += flag_values(args, None, ("--pathspec-from-file",))
     for path in paths:
-        reason = file_outside_project(path)
+        reason = input_file_reason(path, base)
         if reason:
             return reason
     return None
@@ -214,15 +285,17 @@ def check_push(args: list[str], git_dir: Optional[str], branch_of: BranchLookup)
     return None
 
 
-def check_git(argv: list[str], branch_of: BranchLookup, alias_of: AliasLookup, depth: int) -> Optional[str]:
-    """argv starts after the `git` word."""
-    git_dir, i = None, 0
+def check_git(argv: list[str], branch_of: BranchLookup, alias_of: AliasLookup, depth: int,
+              base: Optional[str] = None) -> Optional[str]:
+    """argv starts after the `git` word. base is the working directory set by an earlier `cd`, if any."""
+    git_dir, i, outer = None, 0, base
     while i < len(argv) and argv[i].startswith("-"):
         opt = argv[i]
         if opt == "-c" and i + 1 < len(argv) and argv[i + 1].lower().startswith("alias."):
             return "defining a git alias inline (-c alias.…) is not allowed"
         if opt == "-C" and i + 1 < len(argv):
             git_dir = argv[i + 1] if git_dir is None else os.path.join(git_dir, argv[i + 1])
+            base = join_dir(base, argv[i + 1])  # git reads relative file names from here
         i += 2 if opt in GIT_OPTS_WITH_VALUE else 1
     if i >= len(argv):
         return None
@@ -233,7 +306,7 @@ def check_git(argv: list[str], branch_of: BranchLookup, alias_of: AliasLookup, d
     if sub in ("fetch", "pull"):
         return check_remote_options(args)
     if sub == "commit":
-        return check_commit(args)
+        return check_commit(args, base)
     if sub == "reset":
         return "git reset --hard is not allowed" if "--hard" in long_flags(args) else None
     if sub == "clean":
@@ -270,7 +343,8 @@ def check_git(argv: list[str], branch_of: BranchLookup, alias_of: AliasLookup, d
             expanded = tokenise(expansion)
         except ValueError:
             return f"cannot read the git alias '{sub}'"
-        return check_git([*(["-C", git_dir] if git_dir else []), *expanded, *args], branch_of, alias_of, depth + 1)
+        return check_git([*(["-C", git_dir] if git_dir else []), *expanded, *args], branch_of, alias_of, depth + 1,
+                         outer)
     return None
 
 
@@ -298,7 +372,7 @@ GH_API_OPTS_WITH_VALUE = {"-X", "--method", "-f", "--raw-field", "-F", "--field"
                           "--hostname", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview"}
 
 
-def check_gh_api(args: list[str]) -> Optional[str]:
+def check_gh_api(args: list[str], base: Optional[str] = None) -> Optional[str]:
     pos = positionals(args, GH_API_OPTS_WITH_VALUE)
     if not pos:
         return None
@@ -313,7 +387,7 @@ def check_gh_api(args: list[str]) -> Optional[str]:
     typed = flag_values(args, "F", ("--field",))
     inputs = flag_values(args, None, ("--input",))
     for value in [f.partition("=")[2][1:] for f in typed if f.partition("=")[2].startswith("@")] + inputs:
-        reason = file_outside_project(value)
+        reason = input_file_reason(value, base)
         if reason:
             return reason
     methods = flag_values(args, "X", ("--method",))
@@ -341,8 +415,8 @@ def check_gh_api(args: list[str]) -> Optional[str]:
     return None
 
 
-def check_gh(argv: list[str]) -> Optional[str]:
-    """argv starts after the `gh` word."""
+def check_gh(argv: list[str], base: Optional[str] = None) -> Optional[str]:
+    """argv starts after the `gh` word. base is the working directory set by an earlier `cd`, if any."""
     pos = positionals(argv, {"-R", "--repo"})
     if not pos:
         return None
@@ -352,28 +426,32 @@ def check_gh(argv: list[str]) -> Optional[str]:
     if group == "auth" and sub != "status":
         return "gh auth is not allowed, apart from `gh auth status`"
     if group == "api":
-        return check_gh_api(argv[argv.index("api") + 1:])
+        return check_gh_api(argv[argv.index("api") + 1:], base)
     if group == "pr" and sub == "merge":
         return "merging a pull request is not allowed"
     if group == "pr" and sub == "review" and approves(argv):
         return "approving a pull request is not allowed"
-    if group in {"pr", "issue"} and sub in {"create", "comment", "edit", "review"}:
-        for path in flag_values(argv, "F", ("--body-file",)):
-            reason = file_outside_project(path)
-            if reason:
-                return reason
+    # --body-file in any subcommand; -F means a body file in gh pr and gh issue.
+    for path in flag_values(argv, "F" if group in {"pr", "issue"} else None, ("--body-file",)):
+        reason = input_file_reason(path, base)
+        if reason:
+            return reason
     return None
 
 
 def check_command(command: str, branch_of: BranchLookup = current_branch,
                   alias_of: AliasLookup = git_alias, depth: int = 0) -> Optional[str]:
     """Return why the command is blocked, or None to allow it."""
+    base = None  # the working directory, once an earlier `cd` in the command has changed it
     try:
         for _env, argv in iter_commands(command, depth):
-            if is_git(argv[0]):
-                reason = check_git(argv[1:], branch_of, alias_of, depth)
+            if os.path.basename(argv[0]).lower() in CHANGES_DIR:
+                base = changed_dir(argv[1:], base)
+                reason = None
+            elif is_git(argv[0]):
+                reason = check_git(argv[1:], branch_of, alias_of, depth, base)
             elif is_gh(argv[0]):
-                reason = check_gh(argv[1:])
+                reason = check_gh(argv[1:], base)
             else:
                 reason = None
             if reason:
