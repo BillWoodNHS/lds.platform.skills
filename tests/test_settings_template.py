@@ -80,6 +80,28 @@ class TemplateShapeTests(unittest.TestCase):
         for entry in ("./**/.env", "./**/.env.*"):
             self.assertIn(entry, deny_read)
 
+    def test_every_credential_read_rule_is_in_the_sandbox_too(self):
+        # PRD 5.2.4: each Read(...) deny rule has a sandbox.filesystem.denyRead entry, so sandboxed
+        # commands the deny rules cannot see (grep -r, a Python script) cannot read the file either.
+        # Project files use `./**/` (the project root, then any folder); home paths name the folder.
+        home_folders = {"~/.snowflake/**": "~/.snowflake", "~/.ssh/**": "~/.ssh"}
+        expected = []
+        for rule in load()["permissions"]["deny"]:
+            if rule.startswith("Read("):
+                pattern = rule[len("Read("):-1]
+                expected.append("./" + pattern if pattern.startswith("**/") else home_folders.get(pattern, pattern))
+        self.assertEqual(sorted(expected), sorted(load()["sandbox"]["filesystem"]["denyRead"]))
+        for entry in ("./**/*.p8", "./**/*.pem", "./**/*.key"):
+            self.assertIn(entry, load()["sandbox"]["filesystem"]["denyRead"])
+
+    def test_powershell_tool_is_denied(self):
+        # Claude Code must run in WSL2 (PRD 5.5), where it uses Bash. A bare tool name as a deny rule
+        # removes the tool (https://code.claude.com/docs/en/permissions, "Match all uses of a tool").
+        # The hooks still run for PowerShell, as a second layer if the rule is ever removed.
+        self.assertIn("PowerShell", load()["permissions"]["deny"])
+        self.assertEqual(load()["hooks"]["PreToolUse"][0]["matcher"], "Bash|PowerShell")
+        self.assertNotIn("Bash", load()["permissions"]["deny"])
+
     def test_no_write_path_rules(self):
         # Claude Code does not enforce Write(...) path rules; Edit(...) covers writes.
         self.assertFalse([r for r in load()["permissions"]["deny"] if r.startswith("Write(")])
@@ -131,7 +153,7 @@ class EnvFileDenyTests(unittest.TestCase):
               "dbt/projects/lds_core/.env", "dbt/projects/lds_core/.env.dev",
               "a/b/c/d/.env")
     READABLE = ("env.example", "transform/env.example", "dbt/projects/lds_core/env.example",
-                "transform/dbt_project.yml", "transform/.envrc", "transform/my.env.yml",
+                "transform/dbt_project.yml", "transform/my.env.yml",
                 ".environment", "README.md")
 
     def test_matcher_follows_the_documented_examples(self):
@@ -161,6 +183,22 @@ class EnvFileDenyTests(unittest.TestCase):
             for path in self.READABLE:
                 with self.subTest(path=path, patterns=patterns):
                     self.assertFalse(denied(path, patterns))
+
+    def test_envrc_and_key_files_are_denied_in_every_folder(self):
+        # Issue #55: direnv's .envrc often holds secrets, and *.key, *.p8 and *.pem are private keys. The hook blocks
+        # them as git and gh input too, so the template and git_guard.CREDENTIAL_FILES agree.
+        deny = load()["permissions"]["deny"]
+        self.assertIn("Read(**/.envrc)", deny)
+        self.assertIn("Read(**/*.key)", deny)
+        for patterns in (project_read_patterns(), load()["sandbox"]["filesystem"]["denyRead"]):
+            for path in (".envrc", "transform/.envrc", "dbt/projects/lds_core/.envrc",
+                         "rsa_example.key", "certs/example.key", "rsa_example.p8", "keys/snowflake_example.p8",
+                         "example.pem", "certs/ca_example.pem"):
+                with self.subTest(path=path, patterns=patterns):
+                    self.assertTrue(denied(path, patterns))
+            for path in ("envrc.example", "transform/keys.md", "docs/keyboard.md", "docs/p8.md", "pem.txt"):
+                with self.subTest(path=path, patterns=patterns):
+                    self.assertFalse(denied(path, [p for p in patterns if not p.startswith("~")]))
 
     def test_gitignore_keeps_env_files_out_and_env_example_in(self):
         lines = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()

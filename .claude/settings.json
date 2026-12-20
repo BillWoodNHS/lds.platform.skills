@@ -4,11 +4,14 @@
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.*)",
+      "Read(**/.envrc)",
       "Read(**/*.p8)",
       "Read(**/*.pem)",
+      "Read(**/*.key)",
       "Read(~/.snowflake/**)",
       "Read(~/.dbt/profiles.yml)",
       "Read(~/.ssh/**)",
+      "PowerShell",
       "Bash(snowsql *)",
       "PowerShell(snowsql *)",
       "Bash(snow *)",
@@ -108,7 +111,11 @@
         "~/.dbt/profiles.yml",
         "~/.ssh",
         "./**/.env",
-        "./**/.env.*"
+        "./**/.env.*",
+        "./**/.envrc",
+        "./**/*.p8",
+        "./**/*.pem",
+        "./**/*.key"
       ],
       "denyWrite": [
         "./.claude",

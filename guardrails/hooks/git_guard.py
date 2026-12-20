@@ -20,6 +20,15 @@ Blocks, in any Bash command an agent runs:
   - git and gh options that read a credential file (CREDENTIAL_FILES), even
     one inside the project, such as `commit -F .env` or `--body-file a/.env.local`;
     relative paths are read from the folder `git -C` or an earlier `cd` names
+  - a command that runs outside the sandbox (OUTSIDE_SANDBOX) written in any
+    form but plainly on its own: with a redirection (`< .env`, `<<EOF`), a
+    variable prefix or wrapper (`GIT_SSH_COMMAND=x`, `env`, `timeout`), another
+    command chained, piped or run in a substitution, git options before the
+    subcommand (`-c`, `--config-env`, `-C`, `--git-dir`, `--exec-path`), gh
+    options before the subcommand, a word that is only a variable, or from a
+    folder other than the project root. Outside the sandbox these could read
+    any file or run any program; the only substitution allowed is a commit
+    message from `$(cat <<'EOF' ... EOF)`
 
 Normal pushes to feature branches are allowed. The command is tokenised, not
 matched as text, so `git -C dir push`, extra spaces, chained commands,
@@ -36,6 +45,7 @@ Adapted from the idea in mattpocock/skills, skills/misc/git-guardrails-claude-co
 from __future__ import annotations
 
 import fnmatch
+import glob
 import json
 import os
 import re
@@ -46,7 +56,8 @@ import tempfile
 from typing import Callable, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shell_parse import iter_commands, long_flags, positionals, short_flags, tokenise  # noqa: E402
+from shell_parse import (expansions, is_fd_duplicate, iter_commands, long_flags, positionals, redirections,  # noqa: E402
+                         segments, short_flags, split_prefixes, strip_heredocs, tokenise)
 
 PROTECTED_BRANCHES = {"main", "master"}
 # git options that take a separate value.
@@ -55,12 +66,42 @@ WHOLE_TREE = {".", ":/", ":/.", "*", "./"}
 # git options that make push, fetch or pull run a local program.
 RUNS_PROGRAM = ("--upload-pack", "--receive-pack", "--exec")
 # Files git and gh may never read, written as the settings template's Read deny rules
-# (tests/test_git_guard.py checks that every one of those is here). `**/` means in any folder.
-CREDENTIAL_FILES = ("**/.env", "**/.env.*", "**/*.p8", "**/*.pem", "**/*.key",
+# (tests/test_git_guard.py checks the two lists are the same). `**/` means in any folder.
+CREDENTIAL_FILES = ("**/.env", "**/.env.*", "**/.envrc", "**/*.p8", "**/*.pem", "**/*.key",
                     "~/.snowflake/**", "~/.dbt/profiles.yml", "~/.ssh/**")
 # Commands that change the working directory, and the mark for one the hook cannot tell.
 CHANGES_DIR = {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location", "pop-location"}
 UNKNOWN_DIR = "\0"
+# The commands the settings template runs outside the sandbox: its sandbox.excludedCommands without
+# the trailing ` *` (tests/test_git_guard.py checks they match). git_guard.py is the only check on them.
+OUTSIDE_SANDBOX = ("git commit", "git push", "git fetch", "git pull", "gh api",
+                   "gh pr create", "gh pr view", "gh pr list", "gh pr diff", "gh pr checks",
+                   "gh pr comment", "gh pr edit", "gh pr ready", "gh pr review",
+                   "gh issue create", "gh issue view", "gh issue list", "gh issue comment", "gh issue edit",
+                   "gh run view", "gh run list")
+# The only command substitution such a command may hold: a commit message or body from a quoted
+# here-document, `$(cat <<'EOF' ... EOF)`, whose body is data that the shell does not expand.
+CAT_HEREDOC = re.compile(r"\s*cat\s+<<-?\s*(['\"])[A-Za-z_][A-Za-z0-9_]*\1\s*")
+# Where that substitution may stand: only as the value of an option that takes plain text, so its
+# body cannot become another option (`--file=...`), a refspec (`+main`) or a file (`body=@...`).
+MESSAGE_OPTS = {"git commit": ({"-m", "--message", "-am"}, ()),
+                "gh api": ({"-f", "--raw-field"}, ())}
+MESSAGE_OPTS.update({name: ({"-b", "--body", "-t", "--title"}, ()) for name in (
+    "gh pr create", "gh pr comment", "gh pr edit", "gh pr review",
+    "gh issue create", "gh issue comment", "gh issue edit")})
+# Flags that take no value, so a message option after one is really an option. Any other word
+# starting with - before the message option might take it as its value, so the hook blocks.
+NO_VALUE_FLAGS = {"git commit": {"-a", "--all", "--amend", "--no-edit", "-q", "--quiet", "-v", "--verbose", "-s",
+                                 "--signoff", "-n", "--no-verify", "--allow-empty", "--allow-empty-message"},
+                  "gh pr create": {"-d", "--draft", "--no-maintainer-edit", "--dry-run"},
+                  "gh pr review": {"-c", "--comment", "-r", "--request-changes"},
+                  "gh pr comment": {"--edit-last", "--create-if-none"},
+                  "gh issue comment": {"--edit-last", "--create-if-none"},
+                  "gh api": {"--paginate", "--slurp", "-i", "--include", "--silent"}}
+# PowerShell treats these as quotes and dashes too.
+POWERSHELL_LOOKALIKES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'",
+                                       "\u201c": '"', "\u201d": '"', "\u201e": '"',
+                                       "\u2013": "-", "\u2014": "-", "\u2015": "-"})
 
 # The gh api writes that are allowed, as (method, endpoint). Any other call that is not a read is blocked.
 _REPO = r"repos/[^/]+/[^/]+"
@@ -300,6 +341,12 @@ def check_git(argv: list[str], branch_of: BranchLookup, alias_of: AliasLookup, d
     if i >= len(argv):
         return None
     sub, args = argv[i], argv[i + 1:]
+    if any(c in sub for c in "$`") or sub.startswith("@"):
+        return f"cannot tell which git subcommand '{sub}' is"
+    if i and f"git {sub}" in OUTSIDE_SANDBOX:
+        return (f"`{argv[0]}` before `{sub}`: git {sub} runs outside the sandbox, so write it as `git {sub} ...` "
+                f"with no git options before the subcommand (-c, --config-env, -C, --git-dir and --exec-path "
+                f"can make git run a program or use another repository's settings)")
 
     if sub == "push":
         return check_push(args, git_dir, branch_of)
@@ -343,8 +390,8 @@ def check_git(argv: list[str], branch_of: BranchLookup, alias_of: AliasLookup, d
             expanded = tokenise(expansion)
         except ValueError:
             return f"cannot read the git alias '{sub}'"
-        return check_git([*(["-C", git_dir] if git_dir else []), *expanded, *args], branch_of, alias_of, depth + 1,
-                         outer)
+        # Keep git's own options (-c, -C ...) in front, as git does when it runs the alias.
+        return check_git([*argv[:i], *expanded, *args], branch_of, alias_of, depth + 1, outer)
     return None
 
 
@@ -421,6 +468,12 @@ def check_gh(argv: list[str], base: Optional[str] = None) -> Optional[str]:
     if not pos:
         return None
     group, sub = pos[0], (pos[1] if len(pos) > 1 else "")
+    if any(c in group + sub for c in "$`") or group.startswith("@") or sub.startswith("@"):
+        return "cannot tell which gh command this is"
+    name = outside_sandbox(["gh", *argv])
+    if name and argv[:len(name.split()) - 1] != name.split()[1:]:
+        return (f"{name} runs outside the sandbox, so write it as `{name} ...` with its options after the "
+                f"subcommand (for example -R after `{name}`)")
     if group in {"alias", "extension", "extensions", "ext"}:
         return f"gh {group} is not allowed: it can run any program"
     if group == "auth" and sub != "status":
@@ -439,13 +492,114 @@ def check_gh(argv: list[str], base: Optional[str] = None) -> Optional[str]:
     return None
 
 
+def git_subcommand(argv: list[str]) -> tuple[int, Optional[str]]:
+    """The index and name of the git subcommand in argv (which starts after `git`), skipping git's options."""
+    i = 0
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if argv[i] in GIT_OPTS_WITH_VALUE else 1
+    return (i, argv[i]) if i < len(argv) else (i, None)
+
+
+def outside_sandbox(argv: list[str]) -> Optional[str]:
+    """Which OUTSIDE_SANDBOX command argv is, however it is spelt (`git -c x=y push`, `gh -R o/r pr view`), or None."""
+    if is_git(argv[0]):
+        sub = git_subcommand(argv[1:])[1]
+        name = f"git {sub}"
+    elif is_gh(argv[0]):
+        pos = positionals(argv[1:], {"-R", "--repo"})
+        name = " ".join(["gh", *pos[:1]])
+        if name not in OUTSIDE_SANDBOX:
+            name = " ".join(["gh", *pos[:2]])
+    else:
+        return None
+    return name if name in OUTSIDE_SANDBOX else None
+
+
+def message_value(name: str, argv: list[str], j: int) -> bool:
+    """Whether argv[j] is the value of an option of `name` that takes plain text (a commit message or body)."""
+    opts, _ = MESSAGE_OPTS.get(name, (set(), ()))
+    word = argv[j]
+    if name == "gh api":
+        if not re.match(r"[A-Za-z0-9_\[\]]+=", word):  # -f key=$(...): the key must be written out
+            word = ""
+    if j >= 2 and argv[j - 1] in opts and word:
+        option, before = argv[j - 1], argv[j - 2]
+    elif j >= 1 and any(word.startswith(o + "=") for o in opts if o.startswith("--")) and name != "gh api":
+        option, before = word, argv[j - 1]
+    else:
+        return False
+    # The option itself must not be the value of the word before it.
+    return option is not None and (not before.startswith("-") or before == "-"
+                                   or before in NO_VALUE_FLAGS.get(name, set()))
+
+
+def check_runs_alone(command: str, powershell: bool = False) -> Optional[str]:
+    """A command that runs outside the sandbox must be written plainly, on its own, from the project root.
+
+    Claude Code runs a Bash call outside the sandbox only when sandbox.excludedCommands covers every
+    command in it; a redirection, `cd`, substitution or chained command keeps the call sandboxed
+    (https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands). This hook does not
+    rely on that: each of those forms could read a file or run a program outside the sandbox, so it
+    blocks them all on these commands.
+    """
+    found = [name for _env, argv in iter_commands(command, powershell=powershell) if (name := outside_sandbox(argv))]
+    if not found:
+        return None
+    name = found[0]
+    alone = f"{name} runs outside the sandbox, so it must run on its own, written plainly from the repo root"
+    tokens = tokenise((command if powershell else strip_heredocs(command)).strip(), powershell)
+    simple = segments(tokens)
+    if len(simple) != 1 or any(t and set(t) <= set(";&|()") for t in tokens):
+        return f"{alone}: no &&, ||, ;, |, & or new line, and no other command before or after it"
+    env, argv = split_prefixes(simple[0])
+    if env or len(argv) != len(simple[0]):
+        return f"{alone}: no variable prefix (such as GIT_SSH_COMMAND=… or GH_TOKEN=…) and no wrapper (env, sudo, timeout …)"
+    if argv[0] not in ("git", "gh") or outside_sandbox(argv) != name:
+        return f"{alone}: not inside another command (bash -c, eval, $(...), a full path to git or gh)"
+    for redirection in redirections(tokens):
+        if not is_fd_duplicate(redirection):
+            return f"{alone}: no redirection (<, <<, <<<, > or >>); only 2>&1 and the like are allowed"
+    found_expansions, unquoted = expansions(command, powershell)
+    for kind, text in found_expansions:
+        if kind == "parameter" or (kind == "substitution" and powershell):
+            return (f"{alone}: no $ expansions such as $VAR, ${{VAR:-x}}, $'...' or $((...)) (here '{text}...'); "
+                    f"the hook cannot tell what they hold, so write the value out or put it in single quotes")
+        if kind == "escape":
+            return f"{alone}: no PowerShell backtick escapes; write the value out or put it in single quotes"
+        if kind == "substitution" and not CAT_HEREDOC.fullmatch(text):
+            return f"{alone}: no $(...) or backticks, apart from a message in $(cat <<'EOF' ... EOF)"
+    for j, word in enumerate(argv):
+        if ("$(" in word or "`" in word) and any(k == "substitution" for k, _ in found_expansions) \
+                and not message_value(name, argv, j):
+            return (f"{alone}: $(cat <<'EOF' ... EOF) is allowed only as the text of -m or --message "
+                    f"(git commit), --body or --title (gh), or -f key=... (gh api)")
+    if re.search(r"\{[^{}\s]*(,|\.\.)[^{}\s]*\}", unquoted):
+        return f"{alone}: no brace expansion such as {{a,b}} or {{1..3}}; write each value out or quote it"
+    if powershell and re.search(r"[{}@,]", unquoted):
+        return f"{alone}: in PowerShell, quote any value with {{, }}, @ or , in it (they make script blocks, splats or arrays)"
+    if re.search(r"[*?\[]", unquoted):
+        for word in argv[1:]:
+            if re.search(r"[*?\[]", word) and glob.glob(word):
+                return f"{alone}: '{word}' matches files, so the shell would replace it; quote it"
+    project = os.environ.get("CLAUDE_PROJECT_DIR")
+    if project and os.path.normcase(os.path.realpath(os.getcwd())) != os.path.normcase(os.path.realpath(project)):
+        return f"{alone}: the shell is in another folder; run it from the project root ({project})"
+    return None
+
+
 def check_command(command: str, branch_of: BranchLookup = current_branch,
-                  alias_of: AliasLookup = git_alias, depth: int = 0) -> Optional[str]:
-    """Return why the command is blocked, or None to allow it."""
+                  alias_of: AliasLookup = git_alias, depth: int = 0, powershell: bool = False) -> Optional[str]:
+    """Return why the command is blocked, or None to allow it. powershell: the command is for the PowerShell tool."""
     base = None  # the working directory, once an earlier `cd` in the command has changed it
+    if powershell:
+        command = command.translate(POWERSHELL_LOOKALIKES)
     try:
-        for _env, argv in iter_commands(command, depth):
-            if os.path.basename(argv[0]).lower() in CHANGES_DIR:
+        for _env, argv in iter_commands(command, depth, powershell=powershell):
+            if argv[0].startswith("$") or "`" in argv[0]:
+                # `$GIT push` or `$(echo git) push`: the hook cannot tell which program runs.
+                reason = "a command name that comes from a variable or $(...) cannot be checked" if re.search(
+                    r"\b(git|gh)\b", command, re.IGNORECASE) else None
+            elif os.path.basename(argv[0]).lower() in CHANGES_DIR:
                 base = changed_dir(argv[1:], base)
                 reason = None
             elif is_git(argv[0]):
@@ -456,6 +610,8 @@ def check_command(command: str, branch_of: BranchLookup = current_branch,
                 reason = None
             if reason:
                 return reason
+        if depth == 0:
+            return check_runs_alone(command, powershell)
     except ValueError:
         return "the command could not be parsed safely" if re.search(r"\b(git|gh)\b", command) else None
     return None
@@ -473,7 +629,7 @@ def main() -> int:
     cwd = payload.get("cwd")
     if cwd and os.path.isdir(cwd):
         os.chdir(cwd)
-    reason = check_command(command)
+    reason = check_command(command, powershell=payload.get("tool_name") == "PowerShell")
     if reason:
         print(f"Blocked by LDS git guardrail: {reason}. Command: {command}", file=sys.stderr)
         return 2
